@@ -66,9 +66,19 @@
   async function recarregar() {
     if (estado.espaco === 'juntos' && Nuvem.logado()) {
       const ap = document.getElementById('app');
-      if (ap && !ap.children.length) ap.append(h('p', { class: 'nota', style: 'padding:32px 16px;text-align:center' }, 'Carregando o Juntos…'));
-      try { await Juntos.carregar(); estado.juntosErro = ''; }
+      const minha = (estado.cargaId = (estado.cargaId || 0) + 1);
+      if (ap && !ap.children.length) {
+        ap.append(h('div', { style: 'padding:32px 16px;text-align:center' },
+          h('p', { class: 'nota' }, 'Carregando o Juntos…'),
+          h('button', { type: 'button', style: 'margin-top:16px', onclick: async () => { estado.espaco = 'privado'; estado.cargaId++; await DB.salvarConfig('espaco', 'privado'); await recarregar(); } }, 'Abrir o Privado')));
+      }
+      // trava de segurança: o Juntos tem no máximo 15 s para responder
+      let relogio;
+      const limite = new Promise((_, rej) => { relogio = setTimeout(() => rej(new Error('O Juntos não respondeu a tempo (etapa: ' + Juntos.passo() + ').')), 15000); });
+      try { await Promise.race([Juntos.carregar(), limite]); estado.juntosErro = ''; }
       catch (e) { estado.juntosErro = e.message + (e.status === 406 || e.status === 404 ? ' (o banco ainda não liberou o schema "meucaixa" na API do Supabase.)' : ''); }
+      finally { clearTimeout(relogio); }
+      if (estado.cargaId !== minha) return; // o usuário já escolheu outra coisa
     }
     DB.usarEspaco(estado.espaco === 'juntos' ? 'juntos' : 'privado');
     estado.lancs = await DB.listarLancamentos();
@@ -1094,7 +1104,7 @@
 
   // ---------- atualizar o app ----------
   // Apaga só os arquivos guardados do app (cache) e o service worker; o banco com os lançamentos não é tocado.
-  const VERSAO_APP = '12';
+  const VERSAO_APP = '13';
   async function atualizarApp(btn) {
     btn.textContent = 'Atualizando…'; btn.disabled = true;
     try {

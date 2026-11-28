@@ -1,7 +1,7 @@
 /* Service worker do Meu Caixa: deixa o app abrir sem internet.
-   Estratégia: responde na hora com o que está guardado e atualiza o guardado em segundo plano.
+   Estratégia: rede primeiro, com o guardado como reserva (sem internet o app continua abrindo).
    Ao publicar uma versão nova, troque o número em VERSAO para limpar o guardado antigo. */
-const VERSAO = 'v12';
+const VERSAO = 'v13';
 const CACHE = 'meu-caixa-' + VERSAO;
 const ARQUIVOS = [
   './', 'index.html', 'styles.css', 'logic.js', 'db.js', 'fatura.js', 'nuvem.js', 'juntos.js', 'sync.js', 'app.js', 'manifest.webmanifest', 'bricolage.woff2', 'instrument.woff2',
@@ -20,18 +20,23 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// Rede primeiro (com 4 s de paciência): assim o app sempre abre na versão mais nova, sem misturar arquivos velhos e novos.
+// Sem internet (ou rede muito lenta), usa o que está guardado.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   if (new URL(e.request.url).origin !== self.location.origin) return;
-  e.respondWith(
-    caches.match(e.request).then((guardado) => {
-      const rede = fetch(e.request)
-        .then((r) => {
-          if (r.ok) { const copia = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copia)); }
-          return r;
-        })
-        .catch(() => guardado);
-      return guardado || rede;
-    })
-  );
+  e.respondWith((async () => {
+    try {
+      const r = await Promise.race([
+        fetch(e.request),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('lento')), 4000)),
+      ]);
+      if (r.ok) { const copia = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copia)); }
+      return r;
+    } catch (err) {
+      const guardado = await caches.match(e.request);
+      if (guardado) return guardado;
+      return fetch(e.request); // nada guardado: espera a rede mesmo
+    }
+  })());
 });
