@@ -172,6 +172,7 @@
           h('div', { class: 'p' }, 'Previsto ' + L.formatBRL(r.despesaPrevista)))),
 
       cartaoBalanco(L.composicaoMes(doMes), rotuloBalanco, classeBalanco),
+      cartaoOrcamento(doMes, t),
 
       h('div', { class: 'cab-lista' },
         h('h2', {}, 'Lançamentos' + (doMes.length ? ' (' + itens.length + (itens.length !== doMes.length ? ' de ' + doMes.length : '') + ')' : '')),
@@ -189,6 +190,75 @@
       h('button', { class: 'fab', 'aria-label': 'Novo lançamento', onclick: () => { if (estado.espaco === 'juntos' && Juntos.st.offline) { toast('Sem internet: para lançar no Juntos, volte a ficar online.'); return; } abrirFormulario(null); } }, '+'),
       barraInferior()
     ].filter(Boolean)); // tira os "false"/"null" dos avisos que não se aplicam
+  }
+
+  // ---------- orçamento por categoria ----------
+  function cartaoOrcamento(doMes, todosItens) {
+    const limites = estado.cfg.orcamentos || {};
+    const o = L.orcamentoMes(doMes, limites);
+    const editar = () => abrirOrcamento(todosItens);
+    if (!o.linhas.length) {
+      return h('div', { class: 'caixa orc' },
+        h('div', { class: 't' }, h('span', { class: 'bolinha', style: 'background:var(--acento)' }, '◔'), 'Orçamento do mês'),
+        h('p', { class: 'nota', style: 'margin:8px 0 12px' }, 'Defina quanto quer gastar por categoria e acompanhe aqui, durante o mês.'),
+        h('div', { class: 'acoes' }, h('button', { type: 'button', onclick: editar }, 'Definir limites')));
+    }
+    const aviso = o.estouradas
+      ? h('div', { class: 'orc-aviso neg' }, o.estouradas === 1 ? '1 categoria passou do limite' : o.estouradas + ' categorias passaram do limite')
+      : o.atencao ? h('div', { class: 'orc-aviso' }, o.atencao === 1 ? '1 categoria perto do limite' : o.atencao + ' categorias perto do limite') : null;
+    return h('div', { class: 'caixa orc' },
+      h('div', { class: 't' }, h('span', { class: 'bolinha', style: 'background:var(--acento)' }, '◔'), 'Orçamento do mês'),
+      h('div', { class: 'orc-total' }, L.formatBRL(o.totalGasto) + ' ', h('span', { class: 'sub' }, 'de ' + L.formatBRL(o.totalLimite))),
+      aviso,
+      ...o.linhas.map((x) => h('div', { class: 'orc-linha ' + x.estado },
+        h('div', { class: 'orc-topo' },
+          h('span', {}, h('span', { class: 'dot', style: 'background:' + x.cor }), x.nome),
+          h('span', { class: 'orc-v' }, L.formatBRL(x.gasto) + ' / ' + L.formatBRL(x.limite))),
+        h('div', { class: 'orc-barra', role: 'progressbar', 'aria-valuenow': Math.min(x.pct, 100), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': x.nome },
+          h('div', { class: 'orc-in', style: 'width:' + Math.min(100, Math.max(x.gasto > 0 ? 2 : 0, x.pct)) + '%' })),
+        h('div', { class: 'orc-sub' }, x.restante >= 0 ? 'Restam ' + L.formatBRL(x.restante) : 'Passou ' + L.formatBRL(-x.restante)))),
+      o.semLimite > 0 ? h('div', { class: 'orc-sem' }, 'Sem limite: ' + L.formatBRL(o.semLimite) + ' em outras categorias') : null,
+      h('div', { class: 'acoes', style: 'margin-top:12px' }, h('button', { type: 'button', onclick: editar }, 'Editar limites')));
+  }
+
+  function abrirOrcamento(todosItens) {
+    const limites = estado.cfg.orcamentos || {};
+    const cats = L.CATEGORIAS.filter((c) => c.id !== 'poupanca');
+    const campos = {};
+    const erro = h('div', { class: 'erro', role: 'alert' });
+    const linhas = cats.map((c) => {
+      const inp = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'sem limite', value: limites[c.id] ? L.valorParaInput(limites[c.id]) : '', 'aria-label': 'Limite de ' + c.nome });
+      campos[c.id] = inp;
+      return h('label', { class: 'orc-campo' }, h('span', {}, h('span', { class: 'dot', style: 'background:' + c.cor }), c.nome), inp);
+    });
+    let fechar;
+    const sugerir = () => {
+      const m = L.mediaGastos(todosItens, estado.ano, estado.mes, 3);
+      const ids = Object.keys(m).filter((id) => campos[id] && !campos[id].value.trim());
+      ids.forEach((id) => { campos[id].value = L.valorParaInput(m[id]); });
+      erro.className = 'nota'; erro.textContent = ids.length ? 'Preenchi ' + ids.length + (ids.length === 1 ? ' categoria' : ' categorias') + ' com a média dos últimos 3 meses. Ajuste como quiser.' : 'Sem histórico dos últimos 3 meses para sugerir (ou todos já estão preenchidos).';
+    };
+    const salvar = async () => {
+      const novo = {};
+      for (const c of cats) {
+        const txt = campos[c.id].value.trim();
+        if (!txt) continue;
+        const v = L.parseValor(txt);
+        if (!(v >= 0)) { erro.className = 'erro'; erro.textContent = 'Valor inválido em ' + c.nome + '.'; return; }
+        if (v > 0) novo[c.id] = v;
+      }
+      try {
+        await DB.salvarConfig('orcamentos', novo); estado.cfg.orcamentos = novo; fechar(); desenhar();
+      } catch (e) { erro.className = 'erro'; erro.textContent = e.message; }
+    };
+    fechar = abrirFolha([
+      h('h3', {}, 'Limites do mês'),
+      h('p', { class: 'nota', style: 'margin:0 0 10px' }, 'Quanto você quer gastar por categoria em cada mês. Deixe em branco o que não quiser limitar. Conta o que já foi pago e o que ainda está pendente.' + (DB.espaco() === 'juntos' ? ' Vale para o Juntos e os dois veem.' : '')),
+      h('div', { class: 'acoes', style: 'margin-bottom:10px' }, h('button', { type: 'button', onclick: sugerir }, 'Sugerir pela média dos últimos 3 meses')),
+      h('div', { class: 'orc-campos' }, ...linhas),
+      erro,
+      h('div', { class: 'acoes' }, h('button', { type: 'button', class: 'primario', onclick: salvar }, 'Salvar'), h('button', { type: 'button', onclick: () => fechar() }, 'Cancelar')),
+    ]);
   }
 
   async function trocarVisao(agrupar) {
@@ -1104,7 +1174,7 @@
 
   // ---------- atualizar o app ----------
   // Apaga só os arquivos guardados do app (cache) e o service worker; o banco com os lançamentos não é tocado.
-  const VERSAO_APP = '13';
+  const VERSAO_APP = '15';
   async function atualizarApp(btn) {
     btn.textContent = 'Atualizando…'; btn.disabled = true;
     try {
@@ -1306,7 +1376,8 @@
 
   function metaDoJuntos() {
     const esp = Juntos.st.espaco || {};
-    return { nome: Juntos.lerConfig().metaNome || 'Meta', meta: esp.meta_centavos || null, data: esp.data_meta || null };
+    const cfg = Juntos.lerConfig();
+    return { nome: cfg.metaNome || 'Meta', meta: esp.meta_centavos || null, data: esp.data_meta || null, inicial: cfg.metaInicial || 0 };
   }
 
   // sem conta ou sem espaço ainda: login / criar
@@ -1383,41 +1454,135 @@
   // aba Meta: o que já foi guardado, calculado dos lançamentos da categoria "Guardado (meta)"
   function desenharMeta() {
     const mt = metaDoJuntos();
-    const guardados = L.todosLancamentos(estado.lancs, estado.fixos, estado.excecoes, L.hojeISO().slice(0, 7))
+    const hoje = L.hojeISO();
+    const guardados = L.todosLancamentos(estado.lancs, estado.fixos, estado.excecoes, hoje.slice(0, 7))
       .filter((l) => l.tipo === 'despesa' && l.categoria === 'poupanca' && l.status === 'pago')
       .sort((a, b) => (a.data < b.data ? 1 : -1));
-    const r = L.resumoCaixinha(mt.meta, mt.data, guardados.map((l) => ({ user_id: l.autorId || '?', valor_centavos: l.valor, data: l.data })), L.hojeISO());
+    const r = L.resumoCaixinha(mt.meta, mt.data, guardados.map((l) => ({ user_id: l.autorId || '?', valor_centavos: l.valor, data: l.data })), hoje, mt.inicial);
     const off = Juntos.st.offline;
-    const linhas = [];
-    if (r.meta) {
-      linhas.push(h('div', { class: 'cx-linha' }, h('span', {}, 'Meta'), h('strong', {}, L.formatBRL(r.meta) + (mt.data ? ' até ' + dataBR(mt.data) : ''))));
-      linhas.push(h('div', { class: 'cx-linha' }, h('span', {}, 'Falta'), h('strong', {}, L.formatBRL(r.falta))));
-      if (r.porMes != null) linhas.push(h('div', { class: 'cx-linha' }, h('span', {}, 'Por mês para chegar no prazo'), h('strong', {}, L.formatBRL(r.porMes) + ' (' + r.mesesRestantes + (r.mesesRestantes === 1 ? ' mês)' : ' meses)'))));
-      if (r.ritmo) linhas.push(h('div', { class: 'cx-linha' }, h('span', {}, 'Ritmo atual (média mensal)'), h('strong', {}, L.formatBRL(r.ritmo))));
-      if (r.chegaEm && r.falta > 0) linhas.push(h('div', { class: 'cx-linha' }, h('span', {}, 'No ritmo atual, chega em'), h('strong', { class: r.noPrazo ? 'pos' : 'neg' }, mesBR(r.chegaEm) + (mt.data ? (r.noPrazo ? ' · dentro do prazo' : ' · depois do prazo') : ''))));
-      if (r.falta === 0) linhas.push(h('p', { class: 'nota', style: 'margin:8px 0 0' }, 'Meta atingida!'));
-    }
-    const barra = h('div', { class: 'cx-barra', role: 'progressbar', 'aria-valuenow': r.pct == null ? null : r.pct, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('div', { class: 'cx-barra-in', style: 'width:' + (r.pct == null ? 0 : Math.max(r.pct, r.total > 0 ? 2 : 0)) + '%' }));
     const meuId = Nuvem.meuId();
     const nomes = (id) => Juntos.nomeDe(id) + (id === meuId ? ' (você)' : '');
+    const linha = (rot, val, cls) => h('div', { class: 'cx-linha' }, h('span', {}, rot), h('strong', { class: cls || '' }, val));
+
+    // 1) quanto já tem
+    const barra = h('div', { class: 'cx-barra', role: 'progressbar', 'aria-valuenow': r.pct == null ? null : r.pct, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('div', { class: 'cx-barra-in', style: 'width:' + (r.pct == null ? 0 : Math.max(r.pct, r.total > 0 ? 2 : 0)) + '%' }));
+    const cartaoTotal = h('div', { class: 'caixa' },
+      h('div', { class: 'cx-nome' }, mt.nome + ' · já guardado'),
+      h('div', { class: 'cx-total' }, L.formatBRL(r.total)),
+      barra,
+      h('div', { class: 'nota', style: 'margin:6px 0 0' }, r.pct != null ? r.pct + '% de ' + L.formatBRL(r.meta) : 'Defina o valor da meta logo abaixo.'));
+
+    // 2) a meta: definir (se ainda não há) ou resumo
+    let cartaoMeta;
+    if (!r.meta) {
+      const inValor = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'Ex.: 20000,00' });
+      const inData = h('input', { type: 'date' });
+      const erro = h('div', { class: 'erro', role: 'alert' });
+      const definir = async () => {
+        const v = L.parseValor(inValor.value);
+        if (!(v > 0)) { erro.textContent = 'Digite o valor da meta.'; return; }
+        if (!inData.value) { erro.textContent = 'Escolha até quando quer juntar.'; return; }
+        try { await Juntos.editar({ meta_centavos: v, data_meta: inData.value }); await recarregar(); } catch (e) { erro.textContent = e.message; }
+      };
+      cartaoMeta = h('div', { class: 'caixa', style: 'margin-top:14px' },
+        h('h4', { style: 'margin:0 0 4px' }, 'Qual é a meta?'),
+        h('p', { class: 'nota', style: 'margin:0 0 10px' }, 'Com o valor e a data, o app calcula quanto guardar por mês.'),
+        h('label', { class: 'campo' }, 'Quanto precisam juntar (R$)', inValor),
+        h('label', { class: 'campo' }, 'Até quando', inData),
+        erro,
+        h('div', { class: 'acoes' }, h('button', { type: 'button', class: 'primario', disabled: !!off, onclick: definir }, 'Definir meta')));
+    } else {
+      const linhas = [
+        linha('Meta', L.formatBRL(r.meta) + (mt.data ? ' até ' + dataBR(mt.data) : '')),
+        linha('Já tinha guardado antes do app', L.formatBRL(r.inicial)),
+        linha('Guardado pelo app', L.formatBRL(r.total - r.inicial)),
+        linha('Falta', L.formatBRL(r.falta)),
+      ];
+      if (r.porMes != null) linhas.push(linha('Por mês para chegar no prazo', L.formatBRL(r.porMes) + ' (' + r.mesesRestantes + (r.mesesRestantes === 1 ? ' mês)' : ' meses)'), 'pos'));
+      if (r.ritmo) linhas.push(linha('Ritmo atual (média mensal)', L.formatBRL(r.ritmo)));
+      if (r.chegaEm && r.falta > 0) linhas.push(linha('No ritmo atual, chega em', mesBR(r.chegaEm) + (mt.data ? (r.noPrazo ? ' · dentro do prazo' : ' · depois do prazo') : ''), r.noPrazo ? 'pos' : 'neg'));
+      if (r.falta === 0) linhas.push(h('p', { class: 'nota', style: 'margin:8px 0 0' }, 'Meta atingida!'));
+      if (!mt.data) linhas.push(h('p', { class: 'nota', style: 'margin:8px 0 0' }, 'Sem data, não dá para calcular o valor por mês. Toque em "Editar meta" e escolha uma data.'));
+      cartaoMeta = h('div', { class: 'caixa', style: 'margin-top:14px' },
+        h('h4', { style: 'margin:0 0 8px' }, 'A meta'),
+        ...linhas,
+        h('div', { class: 'acoes', style: 'margin-top:14px' },
+          h('button', { type: 'button', class: 'primario', disabled: !!off, onclick: abrirGuardar }, '＋ Guardar na meta'),
+          h('button', { type: 'button', disabled: !!off, onclick: () => abrirEditarMeta() }, 'Editar meta'),
+          h('button', { type: 'button', disabled: !!off, onclick: abrirInicial }, 'Já tinha guardado')));
+    }
+
+    // 3) simulador
+    let cartaoSim = null;
+    if (r.meta && r.falta > 0) {
+      const sim = estado.sim || (estado.sim = { mensal: r.porMes ? L.valorParaInput(r.porMes) : '', taxa: '' });
+      const inMensal = h('input', { type: 'text', inputmode: 'decimal', value: sim.mensal, placeholder: 'Ex.: 1500,00' });
+      const inTaxa = h('input', { type: 'text', inputmode: 'decimal', value: sim.taxa, placeholder: '0 = sem rendimento' });
+      const saida = h('div', { 'aria-live': 'polite' });
+      const calcular = () => {
+        sim.mensal = inMensal.value; sim.taxa = inTaxa.value;
+        const mensal = L.parseValor(inMensal.value) || 0;
+        const taxa = L.parsePercentual(inTaxa.value) || 0;
+        const x = L.simularMeta({ meta: r.meta, atual: r.total, mensal, taxaAno: taxa, hoje, dataMeta: mt.data });
+        const ls = [];
+        if (x.meses == null) ls.push(h('p', { class: 'nota', style: 'margin:8px 0 0' }, mensal > 0 ? 'Com esse valor a meta não é atingida em 50 anos.' : 'Digite quanto vão guardar por mês.'));
+        else {
+          ls.push(linha('Chegam em', mesBR(x.chegaEm) + ' (' + x.meses + (x.meses === 1 ? ' mês)' : ' meses)')));
+          if (x.noPrazo != null) {
+            const atraso = x.meses - x.mesesRestantes;
+            ls.push(linha('Frente ao prazo', x.noPrazo ? 'dentro do prazo' : atraso + (atraso === 1 ? ' mês' : ' meses') + ' depois', x.noPrazo ? 'pos' : 'neg'));
+          }
+          ls.push(linha('Sai do bolso', L.formatBRL(x.doBolso)));
+          if (taxa > 0) ls.push(linha('Rendimento estimado', L.formatBRL(x.rendimento)));
+        }
+        if (x.precisaPorMes != null) ls.push(linha('Para chegar no prazo' + (taxa > 0 ? ' (com esse rendimento)' : ''), L.formatBRL(x.precisaPorMes) + ' por mês', 'pos'));
+        saida.replaceChildren(...ls);
+      };
+      inMensal.addEventListener('input', calcular); inTaxa.addEventListener('input', calcular);
+      cartaoSim = h('div', { class: 'caixa', style: 'margin-top:14px' },
+        h('h4', { style: 'margin:0 0 4px' }, 'Simulador'),
+        h('p', { class: 'nota', style: 'margin:0 0 10px' }, 'Teste quanto guardar por mês. O rendimento é por ano (ex.: 10 para 10% ao ano) e é só uma estimativa, não uma garantia.'),
+        h('label', { class: 'campo' }, 'Guardar por mês (R$)', inMensal),
+        h('label', { class: 'campo' }, 'Rendimento ao ano (%)', inTaxa),
+        saida);
+      calcular();
+    }
+
     document.getElementById('app').replaceChildren(
       h('div', { class: 'topo' }, h('button', { class: 'icone', 'aria-label': 'Ajustes', onclick: abrirAjustes }, '⚙'), h('div', { class: 'mes' }, 'Meta'), h('div', { style: 'width:42px' })),
       h('div', { class: 'cx' },
         off ? h('div', { class: 'aviso', style: 'margin-bottom:12px' }, 'Sem conexão: mostrando os dados de ' + new Date(off).toLocaleDateString('pt-BR') + '. Para guardar, volte a ficar online.') : null,
-        h('div', { class: 'caixa' },
-          h('div', { class: 'cx-nome' }, mt.nome),
-          h('div', { class: 'cx-total' }, L.formatBRL(r.total)),
-          barra,
-          h('div', { class: 'nota', style: 'margin:6px 0 10px' }, r.pct != null ? r.pct + '% da meta' : 'Defina o valor e a data da meta em Ajustes.'),
-          ...linhas,
-          h('div', { class: 'acoes', style: 'margin-top:14px' }, h('button', { type: 'button', class: 'primario', disabled: !!off, onclick: abrirGuardar }, '＋ Guardar na meta'))),
+        cartaoTotal,
+        cartaoMeta,
+        cartaoSim,
         Juntos.st.membros.length ? h('div', { class: 'caixa', style: 'margin-top:14px' }, h('h4', { style: 'margin:0 0 8px' }, 'Quem guardou'),
-          ...Juntos.st.membros.map((m) => h('div', { class: 'cx-linha' }, h('span', {}, nomes(m.user_id)), h('strong', {}, L.formatBRL(r.porPessoa[m.user_id] || 0))))) : null,
+          ...Juntos.st.membros.map((m) => linha(nomes(m.user_id), L.formatBRL(r.porPessoa[m.user_id] || 0)))) : null,
         h('div', { class: 'caixa', style: 'margin-top:14px' }, h('h4', { style: 'margin:0 0 8px' }, 'Últimos aportes'),
           guardados.length ? guardados.slice(0, 8).map((l) => h('div', { class: 'cx-ap' }, h('div', {}, h('div', {}, l.autorNome || 'Membro'), h('div', { class: 'sub' }, dataBR(l.data) + (l.fixo ? ' · fixo' : ''))), h('div', { class: 'cx-ap-v' }, L.formatBRL(l.valor))))
             : h('p', { class: 'nota', style: 'margin:0' }, 'Nada guardado ainda. Toque em "Guardar na meta" quando depositar.')),
         h('p', { class: 'nota', style: 'margin:14px 4px 0' }, 'Cada valor guardado entra no Juntos como despesa na categoria "Guardado (meta)" e aparece na lista do mês. Para guardar todo mês, crie um lançamento fixo nessa categoria.')),
       barraInferior());
+  }
+
+  // quanto os dois já tinham guardado para a meta antes de usar o app
+  function abrirInicial() {
+    const mt = metaDoJuntos();
+    const inValor = h('input', { type: 'text', inputmode: 'decimal', class: 'valor-grande', placeholder: '0,00', value: mt.inicial ? L.valorParaInput(mt.inicial) : '' });
+    const erro = h('div', { class: 'erro', role: 'alert' });
+    let fechar;
+    const salvar = async () => {
+      const txt = inValor.value.trim();
+      const v = txt ? L.parseValor(txt) : 0;
+      if (txt && !(v >= 0)) { erro.textContent = 'Valor inválido.'; return; }
+      try { await Juntos.salvarConfig('metaInicial', v || 0); fechar(); await recarregar(); } catch (e) { erro.textContent = e.message; }
+    };
+    fechar = abrirFolha([
+      h('h3', {}, 'Já tinha guardado'),
+      h('p', { class: 'nota', style: 'margin:0 0 10px' }, 'Quanto os dois já tinham separado para esta meta antes de usar o app (poupança, conta, investimento). Entra no total guardado, mas não aparece em "Quem guardou".'),
+      campoValor(inValor), erro,
+      h('div', { class: 'acoes' }, h('button', { type: 'button', class: 'primario', onclick: salvar }, 'Salvar'), h('button', { type: 'button', onclick: () => fechar() }, 'Cancelar')),
+    ]);
+    inValor.focus();
   }
 
   function abrirGuardar() {

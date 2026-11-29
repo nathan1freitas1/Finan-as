@@ -5,7 +5,7 @@ const DBLocal = (function () {
   const VERSAO = 3; // v2 acrescentou 'fixos' e 'excecoes'; v3 acrescentou 'apagados' (lista de exclusões, para a sincronização)
   const STORES = { lancamentos: 'id', config: 'chave', fixos: 'id', excecoes: 'id', apagados: 'k' };
   // configurações que viajam para a nuvem quando a sincronização do Privado está ligada
-  const CFG_SYNC = ['saldoInicial', 'saldoDefinido', 'autoPagoDesde', 'catMemoria', 'juros'];
+  const CFG_SYNC = ['saldoInicial', 'saldoDefinido', 'autoPagoDesde', 'catMemoria', 'juros', 'orcamentos'];
   let aoMudar = null; // a sincronização se registra aqui para ser avisada de cada alteração
   let db = null;
   let emMemoria = false;
@@ -145,6 +145,7 @@ const DBLocal = (function () {
     }
     if (d.config.catMemoria) await salvarConfig('catMemoria', modo === 'juntar' ? Object.assign({}, d.config.catMemoria, cfgLocal.catMemoria || {}) : d.config.catMemoria);
     if (d.config.juros && modo !== 'juntar') await salvarConfig('juros', d.config.juros);
+    if (d.config.orcamentos && (modo !== 'juntar' || !cfgLocal.orcamentos)) await salvarConfig('orcamentos', d.config.orcamentos);
   }
 
   // ---- ganchos da sincronização (sync.js) ----
@@ -187,7 +188,7 @@ const DBLocal = (function () {
    Só estas chaves de configuração são compartilhadas no Juntos; o resto (backup, juros, visão) continua no aparelho. */
 const DB = (function (Loc) {
   let modo = 'privado';
-  const CFG_JUNTOS = ['saldoInicial', 'saldoDefinido', 'autoPagoDesde', 'catMemoria'];
+  const CFG_JUNTOS = ['saldoInicial', 'saldoDefinido', 'autoPagoDesde', 'catMemoria', 'orcamentos'];
   const J = () => (typeof Juntos !== 'undefined' ? Juntos : null);
   const r = (loc, jun) => (...a) => (modo === 'juntos' ? jun(...a) : loc(...a));
   return Object.assign({}, Loc, {
