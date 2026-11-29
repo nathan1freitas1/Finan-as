@@ -1,42 +1,40 @@
 # Meu Caixa
 
-Controle financeiro pessoal: lançamentos únicos, fixos e parcelados, saldo atual e previsto,
-previsão de 12 meses e calculadora de juros compostos. Funciona offline e se instala no celular.
+Controle financeiro pessoal e do casal: lançamentos únicos, fixos e parcelados, saldo atual e previsto,
+previsão de 12 meses, orçamento por categoria, análise com gráficos, meta compartilhada e calculadora
+de juros compostos. Funciona offline e se instala no celular.
 
-Tudo roda no navegador (HTML, CSS e JavaScript puros, sem build). Os dados ficam **só no aparelho**
-(IndexedDB). Nada vai para o GitHub nem para a Vercel; use **Ajustes > Exportar** para fazer backup.
+HTML, CSS e JavaScript puros, sem build.
 
-## Rodar no computador
+## Onde ficam os dados
 
-    python3 -m http.server 8000
+- **Privado**: no aparelho (IndexedDB). Se a sincronização estiver ligada (Ajustes), também na nuvem,
+  numa área que só a sua conta enxerga.
+- **Juntos**: na nuvem (Supabase, schema `meucaixa` dentro do projeto do FocoPro), visível só para os membros.
+- As regras de acesso ficam no banco (RLS). A chave publicável em `nuvem.js` é pública por natureza.
 
-Abra http://localhost:8000
+## Publicar uma versão nova
 
-## Publicar
+1. Em `sw.js`, aumente `VERSAO`; em `app.js`, aumente `VERSAO_APP` para o mesmo número.
+2. Suba os arquivos alterados no GitHub (Add file > Upload files) e clique em **Commit changes**.
+3. Confira na Vercel (Deployments) que o último deploy ficou "Ready".
+4. No celular: Ajustes > Atualizar agora.
 
-**Vercel:** Add New > Project > escolha este repositório > Framework Preset "Other", sem comando de build > Deploy.
-
-**GitHub Pages:** Settings > Pages > Deploy from a branch > `main` / `(root)`.
-
-## Instalar no celular
-
-Abra o endereço publicado no Chrome > menu ⋮ > **Instalar app** (ou Adicionar à tela inicial).
-
-## Atualizar o app depois de mudar os arquivos
-
-1. Em `sw.js`, aumente `VERSAO` (`'v1'` para `'v2'`...). Isso limpa o que o celular guardou da versão antiga.
-2. Faça o commit e o push. O celular pega a versão nova na **segunda** abertura do app.
-
-## Testes da lógica
-
-    node testes/logic.test.js
+`vercel.json` define regras de segurança do site (só scripts do próprio site, sem scripts embutidos no HTML).
+Por isso todo script precisa estar num arquivo `.js` próprio, nunca dentro do `index.html`.
 
 ## Estrutura
 
-- `logic.js`: regras e contas (saldo, fixos, parcelas, previsão, juros). Sem DOM, fácil de testar.
-- `db.js`: guarda e lê os dados (IndexedDB). Para sincronizar na nuvem no futuro, a mudança fica concentrada aqui.
+- `inicio.js`: roda antes de tudo (botão de reparo e registro do modo offline).
+- `logic.js`: regras e contas, sem tela. É o que mais tem teste.
+- `db.js`: guarda e lê os dados (Privado no aparelho, Juntos na nuvem).
+- `nuvem.js`: conversa com o Supabase (login e dados). `juntos.js`: o espaço compartilhado.
+- `sync.js`: sincronização do Privado. `fatura.js`: leitura da fatura do cartão.
 - `app.js`: telas. `styles.css`: visual. `sw.js` e `manifest.webmanifest`: parte instalável e offline.
-- Valores sempre em centavos (inteiros), para não ter erro de arredondamento.
 
-## Importar fatura do cartão (PDF Itaú)
-Em **+ > Importar fatura do cartão (PDF)**. O PDF é lido no próprio aparelho (pdf.js, pasta `vendor/`). O app confere se a soma das compras bate com o total da fatura, marca o que parece já lançado e importa como despesas pendentes no dia do vencimento. O leitor está em `fatura.js`.
+## Testes
+
+Ficam na pasta `testes` (não precisa subir no GitHub). Os caminhos dentro deles apontam para o
+ambiente onde o Claude roda; para usar em outro lugar, ajuste os caminhos.
+
+    node testes/logic.test.js

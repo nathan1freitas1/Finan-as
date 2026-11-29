@@ -332,3 +332,49 @@ button.link { color: var(--acento); font-size: 13px; padding: 0; }
 .orc-campos { display: grid; gap: 8px; margin-bottom: 10px; max-height: 46vh; overflow-y: auto; }
 .orc-campo { display: grid; grid-template-columns: 1fr 120px; gap: 10px; align-items: center; font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .orc-in { transition: none; } }
+
+/* aba Análise */
+.an { margin-bottom: 14px; }
+.an-total { font-size: 24px; font-weight: 700; margin: 8px 0 2px; }
+.an-total .sub, .an-v .sub { font-size: 14px; font-weight: 400; color: var(--suave); }
+.an-sub { font-size: 13px; color: var(--suave); }
+.an-cats { margin-top: 10px; }
+.an-cat { padding: 10px 0; border-top: 1px solid var(--borda); }
+.an-cat:first-child { border-top: 0; }
+.an-cat-topo { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.an-cat-topo .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; }
+.an-v { white-space: nowrap; font-weight: 600; }
+.an-trilho { height: 6px; margin: 7px 0 4px; }
+.an-barra { height: 100%; border-radius: 0 4px 4px 0; background: #c96a3f; }
+.an-cmp { font-size: 12px; color: var(--suave); }
+.an-leg { display: flex; gap: 16px; font-size: 13px; color: var(--suave); margin: 8px 0 4px; }
+.an-quad { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.an-svg { width: 100%; height: auto; display: block; margin-top: 6px; overflow: visible; }
+.an-grade { stroke: var(--borda); stroke-width: 1; }
+.an-base { stroke: var(--linha); stroke-width: 1; }
+.an-eixo { fill: var(--suave); font-size: 10px; }
+.an-eixo.on { fill: var(--texto); font-weight: 700; }
+.an-rot { fill: var(--texto); font-size: 11px; font-weight: 600; paint-order: stroke; stroke: var(--card); stroke-width: 4px; }
+.an-alvo { fill: transparent; }
+.an-col, .an-ponto { cursor: pointer; outline: none; }
+.an-col.on .an-alvo { fill: #ffffff0d; }
+.an-col:focus-visible .an-alvo, .an-ponto:focus-visible .an-alvo { stroke: var(--acento); stroke-width: 1.5; }
+.an-leitura { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--bg); font-size: 14px; }
+.an-lin { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; color: var(--suave); }
+.an-lin span:last-child { color: var(--texto); font-weight: 600; }
+.an-lin span.pos { color: var(--verde); } .an-lin span.neg { color: var(--vermelho); }
+.an-tabela { margin-top: 10px; font-size: 13px; }
+.an-tabela summary { color: var(--acento); cursor: pointer; padding: 4px 0; }
+.an-tabela table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.an-tabela th, .an-tabela td { text-align: right; padding: 6px 4px; border-top: 1px solid var(--borda); white-space: nowrap; }
+.an-tabela th:first-child, .an-tabela td:first-child { text-align: left; }
+.an-tabela th { color: var(--suave); font-weight: 400; }
+.barra .aba { min-width: 0; }
+
+/* lixeira do Juntos */
+.lx-lista { max-height: 55vh; overflow-y: auto; }
+.lx-item { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--borda); }
+.lx-item:first-child { border-top: 0; }
+.lx-item .meio { flex: 1; min-width: 0; }
+.lx-item .desc { font-weight: 600; }
+.lx-item .sub { font-size: 12px; color: var(--suave); }

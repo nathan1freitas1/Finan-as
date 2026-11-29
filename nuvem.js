@@ -64,13 +64,22 @@
   const email = () => (sessao ? sessao.email : null);
   const meuId = () => (sessao ? sessao.id : null);
 
+  let renovando = null;
   async function token() {
     if (!sessao) throw new Error('Entre na sua conta.');
     if (Date.now() < sessao.expira) return sessao.access_token;
-    try {
-      const d = await auth({ refresh_token: sessao.refresh_token }, 'token?grant_type=refresh_token');
-      daResposta(d);
-    } catch (e) { if (!e.offline) { guardar(null); e.message = 'Sua sessão expirou. Entre de novo.'; e.sessaoExpirou = true; } throw e; }
+    // uma renovação por vez: duas renovações ao mesmo tempo gastariam o mesmo "refresh token" e deslogariam a pessoa
+    if (!renovando) {
+      renovando = (async () => {
+        try {
+          const d = await auth({ refresh_token: sessao.refresh_token }, 'token?grant_type=refresh_token');
+          daResposta(d);
+        } catch (e) { if (!e.offline) { guardar(null); e.message = 'Sua sessão expirou. Entre de novo.'; e.sessaoExpirou = true; } throw e; }
+        finally { renovando = null; }
+      })();
+    }
+    await renovando;
+    if (!sessao) throw new Error('Entre na sua conta.');
     return sessao.access_token;
   }
   async function api(metodo, caminho, corpo, extra) {

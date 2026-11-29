@@ -323,7 +323,7 @@
 
   // Média de gastos por categoria nos `n` meses antes de (ano, mes) que tiveram alguma despesa.
   // Arredonda para R$ 10, só para sugerir um ponto de partida.
-  function mediaGastos(itens, ano, mes, n) {
+  function mediaGastos(itens, ano, mes, n, exato) {
     const soma = {}; let meses = 0;
     for (let k = 1; k <= n; k++) {
       const idx = ano * 12 + (mes - 1) - k;
@@ -335,8 +335,39 @@
     }
     const out = {};
     if (!meses) return out;
-    Object.keys(soma).forEach((id) => { if (id === '') return; const v = Math.round(soma[id] / meses / 1000) * 1000; if (v > 0) out[id] = v; });
+    Object.keys(soma).forEach((id) => { if (id === '' && !exato) return; const v = exato ? Math.round(soma[id] / meses) : Math.round(soma[id] / meses / 1000) * 1000; if (v > 0) out[id] = v; });
     return out;
+  }
+
+  // Histórico dos `n` meses que terminam em (ano, mes): o que entrou, o que saiu, quanto sobrou
+  // e o saldo no fim de cada mês. Conta pago e pendente (o que estava lançado para o mês).
+  function historicoMeses(cfg, itens, ano, mes, n) {
+    const out = [];
+    for (let k = n - 1; k >= 0; k--) {
+      const idx = ano * 12 + (mes - 1) - k;
+      const y = Math.floor(idx / 12), m = (idx % 12) + 1;
+      const r = resumoMes(itens, y, m);
+      const sobra = r.receitaPrevista - r.despesaPrevista;
+      out.push({ ano: y, mes: m, receitas: r.receitaPrevista, despesas: r.despesaPrevista, sobra,
+        pctSobra: r.receitaPrevista > 0 ? Math.round((sobra / r.receitaPrevista) * 100) : null,
+        saldoFim: saldoPrevistoFimMes(cfg, itens, y, m) });
+    }
+    return out;
+  }
+
+  // Gastos do mês por categoria (sem o "Guardado (meta)"), maior primeiro,
+  // comparados com a média dos 3 meses anteriores que tiveram gasto.
+  function gastosPorCategoria(itens, ano, mes) {
+    const doM = doMes(itens, ano, mes).filter((l) => l.tipo === 'despesa' && l.categoria !== 'poupanca');
+    const total = doM.reduce((s, l) => s + l.valor, 0);
+    const media = mediaGastos(itens, ano, mes, 3, true);
+    const temHistorico = Object.keys(media).length > 0;
+    const linhas = agruparPorCategoria(doM).map((g) => ({
+      id: g.id, nome: g.nome, cor: g.cor, total: g.total, n: g.itens.length,
+      pct: total ? Math.round((g.total / total) * 100) : 0,
+      media: temHistorico ? (media[g.id] || 0) : null,
+    }));
+    return { total, linhas, mediaTotal: temHistorico ? Object.values(media).reduce((s, v) => s + v, 0) : null };
   }
 
   // Itens pendentes cuja data já chegou: viram "pago" sozinhos. Só vale para datas depois de `desde`
@@ -400,5 +431,5 @@
 
   const todosLancamentos = (lancs, fixos, excecoes, ateChave) => lancs.concat(expandirFixos(fixos, excecoes, ateChave));
 
-  return { resumoCaixinha, simularMeta, orcamentoMes, mediaGastos, CATEGORIAS, categoriaDe, agruparPorCategoria, vencidosPendentes, parsePercentual, textoPrazo, rotuloMeses, simularJuros, composicaoMes, previsao, resumoPrevisao, compacto, balancoMes, filtrar, gerarParcelas, rotulo, chaveParaIdx, idxParaChave, chaveAnterior, chaveProxima, dataDoFixo, expandirFixos, todosLancamentos, MESES, sinal, hojeISO, chaveMes, ultimoDia, statusPadrao, saldoAtual, saldoPrevistoFimMes, doMes, resumoMes, formatBRL, parseValor, valorParaInput, formatData };
+  return { resumoCaixinha, simularMeta, orcamentoMes, mediaGastos, historicoMeses, gastosPorCategoria, CATEGORIAS, categoriaDe, agruparPorCategoria, vencidosPendentes, parsePercentual, textoPrazo, rotuloMeses, simularJuros, composicaoMes, previsao, resumoPrevisao, compacto, balancoMes, filtrar, gerarParcelas, rotulo, chaveParaIdx, idxParaChave, chaveAnterior, chaveProxima, dataDoFixo, expandirFixos, todosLancamentos, MESES, sinal, hojeISO, chaveMes, ultimoDia, statusPadrao, saldoAtual, saldoPrevistoFimMes, doMes, resumoMes, formatBRL, parseValor, valorParaInput, formatData };
 });

@@ -21,7 +21,18 @@
     const el = document.createElement(tag);
     Object.entries(props || {}).forEach(([k, v]) => {
       if (k === 'class') el.className = v;
-      else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k === 'onclick') {
+        // trava contra toque duplo: enquanto a ação (que espera o banco ou a nuvem) não termina, novos toques são ignorados
+        el.addEventListener('click', (ev) => {
+          if (el.dataset.ocupado) { ev.preventDefault(); ev.stopPropagation(); return; }
+          const r = v(ev);
+          if (r && typeof r.then === 'function') {
+            el.dataset.ocupado = '1'; el.setAttribute('aria-busy', 'true');
+            const fim = () => { delete el.dataset.ocupado; el.removeAttribute('aria-busy'); };
+            r.then(fim, fim);
+          }
+        });
+      } else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
       else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
     });
     filhos.flat().forEach((f) => {
@@ -81,14 +92,21 @@
       if (estado.cargaId !== minha) return; // o usuário já escolheu outra coisa
     }
     DB.usarEspaco(estado.espaco === 'juntos' ? 'juntos' : 'privado');
-    estado.lancs = await DB.listarLancamentos();
-    estado.fixos = await DB.listarFixos();
-    estado.excecoes = await DB.listarExcecoes();
-    estado.cfg = await DB.lerConfig();
+    // se outro recarregamento começar enquanto este lê o banco, este é descartado:
+    // senão o mais lento terminaria por último e desenharia uma lista velha por cima da nova
+    const vez = (estado.recSeq = (estado.recSeq || 0) + 1);
+    const lancs = await DB.listarLancamentos();
+    const fixos = await DB.listarFixos();
+    const excecoes = await DB.listarExcecoes();
+    const cfg = await DB.lerConfig();
+    if (vez !== estado.recSeq) return;
+    Object.assign(estado, { lancs, fixos, excecoes, cfg });
     if (await autoPagar()) {
+      if (vez !== estado.recSeq) return;
       estado.lancs = await DB.listarLancamentos();
       estado.excecoes = await DB.listarExcecoes();
     }
+    if (vez !== estado.recSeq) return;
     if (estado.agrupar === undefined) estado.agrupar = estado.cfg.visao === 'categorias';
     if (!estado.jurosCarregado) {
       if (estado.cfg.juros) Object.assign(estado.juros, estado.cfg.juros);
@@ -130,6 +148,7 @@
   function desenharBase() {
     if (estado.tela === 'previsao') { desenharPrevisao(); return; }
     if (estado.tela === 'juros') { desenharJuros(); return; }
+    if (estado.tela === 'analise') { desenharAnalise(); return; }
     const { ano, mes, cfg } = estado;
     const t = todos();
     const atual = L.saldoAtual(cfg, t);
@@ -487,6 +506,7 @@
       mes: ['M4 6h16v14H4z', 'M4 10h16', 'M8 3v4', 'M16 3v4'],
       previsao: ['M3 17l6-6 4 4 8-8', 'M15 7h6v6'],
       meta: ['M12 3a9 9 0 100 18 9 9 0 000-18z', 'M12 8a4 4 0 100 8 4 4 0 000-8z', 'M12 12h.01'],
+      analise: ['M4 20h16', 'M7 20V11', 'M12 20V5', 'M17 20v-6'],
       juros: ['M5 19L19 5', 'M7.5 9a1.5 1.5 0 100-3 1.5 1.5 0 000 3z', 'M16.5 18a1.5 1.5 0 100-3 1.5 1.5 0 000 3z'],
     };
     const svg = (tela) => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); ICONES[tela].forEach((d) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); s.append(p); }); return s; };
@@ -495,7 +515,7 @@
       'aria-current': estado.tela === tela ? 'page' : null,
       onclick: () => { estado.tela = tela; desenhar(); window.scrollTo(0, 0); },
     }, svg(tela), nome);
-    return h('nav', { class: 'barra' }, aba('mes', '▦', 'Mês'), aba('previsao', '↗', 'Previsão'), (estado.espaco === 'juntos' && juntosPronto()) ? aba('meta', '◎', 'Meta') : null, aba('juros', '％', 'Juros'));
+    return h('nav', { class: 'barra' }, aba('mes', '▦', 'Mês'), aba('previsao', '↗', 'Previsão'), aba('analise', '▥', 'Análise'), (estado.espaco === 'juntos' && juntosPronto()) ? aba('meta', '◎', 'Meta') : null, aba('juros', '％', 'Juros'));
   }
 
   // ---------- previsão dos próximos 12 meses ----------
@@ -524,6 +544,156 @@
       svg.append(barra);
       svg.append(el('text', { x: i * slot + slot / 2, y: p.saldo >= 0 ? topo - 4 : topo + alt + 10, 'text-anchor': 'middle', 'font-size': 9, fill: '#8c9f96' }, L.compacto(p.saldo)));
       svg.append(el('text', { x: i * slot + slot / 2, y: H - 6, 'text-anchor': 'middle', 'font-size': 10, fill: '#8c9f96' }, L.MESES[p.mes - 1].slice(0, 3)));
+    });
+    return svg;
+  }
+
+  // ---------- aba Análise: para onde foi o dinheiro e como os meses evoluíram ----------
+  // Cores validadas para a superfície escura (receitas/despesas). Verde e vermelho se confundem para
+  // quem tem daltonismo, então nunca dependem só da cor: legenda com + e −, ordem fixa e valores escritos.
+  const COR_REC = '#4aa47e', COR_DES = '#c96a3f', COR_SALDO = '#e6b04b';
+  function desenharAnalise() {
+    const { ano, mes, cfg } = estado;
+    const t = todos();
+    const g = L.gastosPorCategoria(t, ano, mes);
+    // janela de 6 meses: termina no mês de hoje (ou no escolhido, se for depois);
+    // se o escolhido for mais antigo que a janela, ela recua até ele. O escolhido só fica destacado.
+    const idxSel = ano * 12 + mes - 1, idxHoje = hoje0.getFullYear() * 12 + hoje0.getMonth();
+    let idxFim = Math.max(idxSel, idxHoje);
+    if (idxSel < idxFim - 5) idxFim = idxSel + 5 > idxHoje ? idxHoje : idxSel + 5;
+    const hist = L.historicoMeses(cfg, t, Math.floor(idxFim / 12), (idxFim % 12) + 1, 6);
+    const sel = hist.find((p) => p.ano === ano && p.mes === mes);
+    const curto = (p) => L.MESES[p.mes - 1].slice(0, 3) + (p.ano !== hoje0.getFullYear() ? '/' + String(p.ano).slice(2) : '');
+    const irPara = (p) => { estado.ano = p.ano; estado.mes = p.mes; desenhar(); };
+
+    // 1) para onde foi o dinheiro
+    const maior = Math.max(1, ...g.linhas.map((x) => x.total));
+    const comparar = (x) => {
+      if (x.media == null) return null;
+      if (!x.media) return 'novo: não apareceu nos 3 meses anteriores';
+      const d = Math.round(((x.total - x.media) / x.media) * 100);
+      if (Math.abs(d) < 5) return 'perto da média dos 3 meses anteriores';
+      return (d > 0 ? '▲ ' + d + '% acima' : '▼ ' + -d + '% abaixo') + ' da média (' + L.formatBRL(x.media) + ')';
+    };
+    const cartaoCat = h('div', { class: 'caixa an' },
+      h('div', { class: 't' }, 'Para onde foi o dinheiro'),
+      h('div', { class: 'an-total' }, L.formatBRL(g.total), ' ', h('span', { class: 'sub' }, 'em despesas')),
+      g.mediaTotal != null && g.total ? h('div', { class: 'an-sub' }, 'Média dos 3 meses anteriores: ' + L.formatBRL(g.mediaTotal)) : null,
+      g.linhas.length
+        ? h('div', { class: 'an-cats' }, ...g.linhas.map((x) => {
+            const cmp = comparar(x);
+            return h('div', { class: 'an-cat' },
+              h('div', { class: 'an-cat-topo' },
+                h('span', {}, h('span', { class: 'dot', style: 'background:' + x.cor }), x.nome),
+                h('span', { class: 'an-v' }, L.formatBRL(x.total), h('span', { class: 'sub' }, ' · ' + x.pct + '%'))),
+              h('div', { class: 'an-trilho', 'aria-hidden': 'true' }, h('div', { class: 'an-barra', style: 'width:' + Math.max(1.5, (x.total / maior) * 100) + '%' })),
+              cmp ? h('div', { class: 'an-cmp' }, cmp) : null);
+          }))
+        : h('p', { class: 'nota', style: 'margin:10px 0 0' }, 'Nenhuma despesa neste mês.'),
+      h('p', { class: 'nota', style: 'margin:12px 0 0' }, 'Inclui pagos e pendentes. O "Guardado (meta)" não entra: é dinheiro guardado, não gasto.'));
+
+    // 2) entrou x saiu, 6 meses (colunas agrupadas, uma escala só)
+    const cartaoMeses = h('div', { class: 'caixa an' },
+      h('div', { class: 't' }, 'Entrou e saiu nos últimos 6 meses'),
+      h('div', { class: 'an-leg' },
+        h('span', {}, h('i', { class: 'an-quad', style: 'background:' + COR_REC }), '+ Entrou'),
+        h('span', {}, h('i', { class: 'an-quad', style: 'background:' + COR_DES }), '− Saiu')),
+      graficoColunas(hist, sel, curto, irPara),
+      h('div', { class: 'an-leitura', 'aria-live': 'polite' },
+        h('strong', {}, L.MESES[sel.mes - 1] + ' ' + sel.ano),
+        h('div', { class: 'an-lin' }, h('span', {}, '+ Entrou'), h('span', {}, L.formatBRL(sel.receitas))),
+        h('div', { class: 'an-lin' }, h('span', {}, '− Saiu'), h('span', {}, L.formatBRL(sel.despesas))),
+        h('div', { class: 'an-lin' }, h('span', {}, '= Sobrou'), h('span', { class: classeSinal(sel.sobra) }, L.formatBRL(sel.sobra) + (sel.pctSobra != null ? ' (' + sel.pctSobra + '% do que entrou)' : '')))),
+      h('p', { class: 'nota', style: 'margin:10px 0 0' }, 'Toque numa coluna para ver o mês. O que saiu inclui o "Guardado (meta)".'));
+
+    // 3) saldo no fim de cada mês (linha)
+    const cartaoSaldo = h('div', { class: 'caixa an' },
+      h('div', { class: 't' }, 'Saldo no fim de cada mês'),
+      graficoLinha(hist, sel, curto, irPara),
+      h('details', { class: 'an-tabela' },
+        h('summary', {}, 'Ver como tabela'),
+        h('table', {},
+          h('thead', {}, h('tr', {}, h('th', {}, 'Mês'), h('th', {}, 'Entrou'), h('th', {}, 'Saiu'), h('th', {}, 'Saldo no fim'))),
+          h('tbody', {}, ...hist.map((p) => h('tr', {}, h('td', {}, curto(p)), h('td', {}, L.formatBRL(p.receitas)), h('td', {}, L.formatBRL(p.despesas)), h('td', { class: classeSinal(p.saldoFim) }, L.formatBRL(p.saldoFim))))))));
+
+    document.getElementById('app').replaceChildren(
+      h('div', { class: 'topo' },
+        h('div', { style: 'width:42px' }),
+        h('div', { style: 'display:flex;align-items:center;gap:6px' },
+          h('button', { class: 'icone', 'aria-label': 'Mês anterior', onclick: () => mudarMes(-1) }, '‹'),
+          h('div', { class: 'mes' }, L.MESES[mes - 1] + (ano !== hoje0.getFullYear() ? ' ' + ano : '')),
+          h('button', { class: 'icone', 'aria-label': 'Próximo mês', onclick: () => mudarMes(1) }, '›')),
+        h('div', { style: 'width:42px' })),
+      cartaoCat, cartaoMeses, cartaoSaldo,
+      barraInferior());
+  }
+
+  // escala "redonda" para o eixo: 0 até um múltiplo bonito do maior valor
+  function escalaBonita(max) {
+    if (max <= 0) return { topo: 100000, passo: 50000 };
+    const bruto = max / 3, mag = Math.pow(10, Math.floor(Math.log10(bruto)));
+    const passo = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((p) => p >= bruto);
+    return { topo: Math.ceil(max / passo) * passo, passo };
+  }
+
+  function graficoColunas(hist, sel, curto, irPara) {
+    const W = 360, H = 190, esq = 40, topo0 = 10, base = 24;
+    const { topo, passo } = escalaBonita(Math.max(...hist.map((p) => Math.max(p.receitas, p.despesas))));
+    const y = (v) => topo0 + (1 - v / topo) * (H - topo0 - base);
+    const slot = (W - esq) / hist.length, bw = Math.min(16, slot * 0.3), gap = 2;
+    const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'an-svg', role: 'img', 'aria-label': 'Entrou e saiu por mês: ' + hist.map((p) => curto(p) + ' entrou ' + L.formatBRL(p.receitas) + ', saiu ' + L.formatBRL(p.despesas)).join('; ') });
+    for (let v = 0; v <= topo; v += passo) {
+      svg.append(svgEl('line', { x1: esq, x2: W, y1: y(v), y2: y(v), class: v === 0 ? 'an-base' : 'an-grade' }));
+      svg.append(svgEl('text', { x: esq - 6, y: y(v) + 3, 'text-anchor': 'end', class: 'an-eixo' }, L.compacto(v)));
+    }
+    const barra = (x, v, cor) => {
+      const yt = y(v), alt = Math.max(0, y(0) - yt);
+      if (alt < 0.5) return null;
+      const r = Math.min(4, alt, bw / 2); // canto arredondado só em cima, preso na base
+      return svgEl('path', { d: 'M' + x + ',' + y(0) + 'V' + (yt + r) + 'Q' + x + ',' + yt + ' ' + (x + r) + ',' + yt + 'H' + (x + bw - r) + 'Q' + (x + bw) + ',' + yt + ' ' + (x + bw) + ',' + (yt + r) + 'V' + y(0) + 'Z', fill: cor });
+    };
+    hist.forEach((p, i) => {
+      const cx = esq + i * slot + slot / 2, ativo = p === sel;
+      const gp = svgEl('g', { class: 'an-col' + (ativo ? ' on' : ''), role: 'button', tabindex: '0', 'aria-label': L.MESES[p.mes - 1] + ' ' + p.ano });
+      gp.append(svgEl('rect', { x: esq + i * slot + 2, y: 0, width: slot - 4, height: H, rx: 8, class: 'an-alvo' }));
+      [barra(cx - bw - gap / 2, p.receitas, COR_REC), barra(cx + gap / 2, p.despesas, COR_DES)].forEach((b) => b && gp.append(b));
+      gp.append(svgEl('text', { x: cx, y: H - 6, 'text-anchor': 'middle', class: 'an-eixo' + (ativo ? ' on' : '') }, curto(p)));
+      gp.addEventListener('click', () => irPara(p));
+      gp.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); irPara(p); } });
+      svg.append(gp);
+    });
+    return svg;
+  }
+
+  function graficoLinha(hist, sel, curto, irPara) {
+    const W = 360, H = 170, esq = 40, dir = 12, topo0 = 14, base = 24;
+    const vals = hist.map((p) => p.saldoFim);
+    let max = Math.max(...vals), min = Math.min(0, ...vals);
+    const e = escalaBonita(Math.max(Math.abs(max), Math.abs(min)));
+    const topo = max <= 0 ? 0 : Math.ceil(max / e.passo) * e.passo;
+    const fundo = min >= 0 ? 0 : Math.floor(min / e.passo) * e.passo;
+    const span = (topo - fundo) || e.passo;
+    const y = (v) => topo0 + ((topo - v) / span) * (H - topo0 - base);
+    const x = (i) => esq + (hist.length === 1 ? (W - esq - dir) / 2 : (i * (W - esq - dir)) / (hist.length - 1));
+    const svg = svgEl('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'an-svg', role: 'img', 'aria-label': 'Saldo no fim de cada mês: ' + hist.map((p) => curto(p) + ' ' + L.formatBRL(p.saldoFim)).join('; ') });
+    for (let v = fundo; v <= topo + 1; v += e.passo) {
+      svg.append(svgEl('line', { x1: esq, x2: W - dir, y1: y(v), y2: y(v), class: v === 0 ? 'an-base' : 'an-grade' }));
+      svg.append(svgEl('text', { x: esq - 6, y: y(v) + 3, 'text-anchor': 'end', class: 'an-eixo' }, L.compacto(v)));
+    }
+    svg.append(svgEl('polyline', { points: hist.map((p, i) => x(i) + ',' + y(p.saldoFim)).join(' '), fill: 'none', stroke: COR_SALDO, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+    hist.forEach((p, i) => {
+      const ativo = p === sel;
+      const gp = svgEl('g', { class: 'an-ponto' + (ativo ? ' on' : ''), role: 'button', tabindex: '0', 'aria-label': L.MESES[p.mes - 1] + ' ' + p.ano + ': ' + L.formatBRL(p.saldoFim) });
+      gp.append(svgEl('rect', { x: x(i) - 22, y: 0, width: 44, height: H, class: 'an-alvo' }));
+      gp.append(svgEl('circle', { cx: x(i), cy: y(p.saldoFim), r: ativo ? 5 : 4, fill: ativo ? COR_SALDO : 'var(--card)', stroke: COR_SALDO, 'stroke-width': 2 }));
+      gp.append(svgEl('text', { x: x(i), y: H - 6, 'text-anchor': 'middle', class: 'an-eixo' + (ativo ? ' on' : '') }, curto(p)));
+      if (ativo || i === hist.length - 1) {
+        const yt = y(p.saldoFim) - 10;
+        gp.append(svgEl('text', { x: Math.min(Math.max(x(i), esq + 30), W - dir - 30), y: yt < 12 ? y(p.saldoFim) + 18 : yt, 'text-anchor': 'middle', class: 'an-rot' }, L.formatBRL(p.saldoFim)));
+      }
+      gp.addEventListener('click', () => irPara(p));
+      gp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); irPara(p); } });
+      svg.append(gp);
     });
     return svg;
   }
@@ -810,7 +980,7 @@
       erro,
       h('div', { class: 'acoes' }, btnExcluir, h('button', { type: 'button', class: 'primario', onclick: salvar }, 'Salvar')),
     ]);
-    if (!existente) setTimeout(() => inValor.focus(), 50);
+    if (!existente) setTimeout(() => { const a = document.activeElement; if (!a || !a.closest || !a.closest('.folha') || a === document.body) inValor.focus(); }, 50);
   }
 
   // ---------- editar / excluir uma parcela ----------
@@ -1033,7 +1203,7 @@
     const buf = await arquivo.arrayBuffer();
     const pdfjs = await import('./vendor/pdf.min.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', location.href).href;
-    const doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
     const paginas = [];
     for (let p = 1; p <= doc.numPages; p++) {
       const pg = await doc.getPage(p);
@@ -1174,7 +1344,7 @@
 
   // ---------- atualizar o app ----------
   // Apaga só os arquivos guardados do app (cache) e o service worker; o banco com os lançamentos não é tocado.
-  const VERSAO_APP = '15';
+  const VERSAO_APP = '18';
   async function atualizarApp(btn) {
     btn.textContent = 'Atualizando…'; btn.disabled = true;
     try {
@@ -1317,6 +1487,7 @@
         h('div', { class: 'acoes', style: 'margin-top:10px' }, h('button', { type: 'button', class: 'primario', onclick: salvarSaldo }, 'Salvar saldo'))),
 
       cartaoJuntos(() => fechar()),
+      cartaoProtecaoJuntos(),
       cartaoSync(() => fechar()),
 
       h('section', { class: 'aj-cartao' },
@@ -1687,6 +1858,81 @@
     Sync.aoMudarEstado(() => { if (caixa.isConnected && !msg.textContent) refazer(); });
     refazer();
     return caixa;
+  }
+
+  // cartão do Ajustes: lixeira e cópia do Juntos
+  function cartaoProtecaoJuntos() {
+    if (!juntosPronto()) return null;
+    const msg = h('div', { class: 'aj-msg', role: 'status' });
+    const dizer = (t, erro) => { msg.className = 'aj-msg ' + (erro ? 'erro' : 'ok'); msg.textContent = t; };
+    const entrada = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
+    entrada.addEventListener('change', async () => {
+      const arq = entrada.files[0]; entrada.value = '';
+      if (!arq) return;
+      try {
+        const d = Juntos.lerCopia(await arq.text());
+        const existentes = new Set(Object.keys(Juntos.TAB).flatMap((n) => Juntos.st.linhas[n].map((r) => r.id)));
+        const faltam = d.itens.filter((it) => !existentes.has(it.id)).length;
+        let fechar;
+        const recuperar = async () => {
+          try { const n = await Juntos.restaurarCopia(d); fechar(); dizer(n ? 'Recuperados ' + n + (n === 1 ? ' item.' : ' itens.') : 'Nada para recuperar: tudo já estava lá.', false); await recarregar(); }
+          catch (e) { fechar(); dizer(e.message, true); }
+        };
+        fechar = abrirFolha([
+          h('h3', {}, 'Recuperar do arquivo'),
+          h('p', { class: 'nota', style: 'margin:0 0 10px' }, 'Cópia de "' + (d.espaco || 'Juntos') + '" feita em ' + new Date(d.exportadoEm).toLocaleString('pt-BR') + ', com ' + d.itens.length + ' itens.'),
+          h('p', { style: 'margin:0 0 12px' }, faltam ? faltam + (faltam === 1 ? ' item do arquivo não está no Juntos e vai voltar.' : ' itens do arquivo não estão no Juntos e vão voltar.') + ' O que já está lá não muda.' : 'Tudo deste arquivo já está no Juntos. Nada vai mudar.'),
+          h('div', { class: 'acoes' },
+            faltam ? h('button', { type: 'button', class: 'primario', onclick: recuperar }, 'Recuperar ' + faltam + (faltam === 1 ? ' item' : ' itens')) : null,
+            h('button', { type: 'button', onclick: () => fechar() }, faltam ? 'Cancelar' : 'Fechar'))]);
+      } catch (e) { dizer(e.message, true); }
+    });
+    const baixar = async () => {
+      try {
+        const json = await Juntos.copia();
+        const nome = 'meu-caixa-juntos-' + L.hojeISO() + '.json';
+        const a = h('a', { href: URL.createObjectURL(new Blob([json], { type: 'application/json' })), download: nome });
+        document.body.append(a); a.click(); a.remove();
+        dizer('Cópia ' + nome + ' baixada. Guarde num lugar seguro (Google Drive, e-mail).', false);
+      } catch (e) { dizer(e.message, true); }
+    };
+    return h('section', { class: 'aj-cartao' },
+      h('h4', {}, 'Proteger o Juntos'),
+      h('p', { class: 'nota', style: 'margin:0 0 10px' }, 'O que qualquer um apagar no Juntos fica 30 dias na lixeira. Para ter uma cópia sua, baixe um arquivo de vez em quando (uma vez por mês já ajuda).'),
+      h('div', { class: 'acoes', style: 'flex-direction:column;align-items:stretch' },
+        h('button', { type: 'button', onclick: async () => { try { await abrirLixeira(); } catch (e) { dizer(e.message, true); } } }, 'Abrir a lixeira'),
+        h('button', { type: 'button', onclick: baixar }, '⬇  Baixar cópia do Juntos'),
+        h('button', { type: 'button', onclick: () => entrada.click() }, 'Recuperar de uma cópia')),
+      entrada, msg);
+  }
+
+  async function abrirLixeira() {
+    const itens = await Juntos.lixeira();
+    const tipoDe = { j_lancamentos: 'Lançamento', j_fixos: 'Fixo/parcelado', j_excecoes: 'Ajuste de um mês de fixo' };
+    const lista = h('div', { class: 'lx-lista' });
+    let fechar;
+    const desenharLista = () => {
+      lista.replaceChildren(...(itens.length ? itens.map((it) => {
+        const d = it.dados || {};
+        const valor = typeof d.valor === 'number' ? L.formatBRL(d.valor) : '';
+        const quando = new Date(it.apagado_em);
+        return h('div', { class: 'lx-item' },
+          h('div', { class: 'meio' },
+            h('div', { class: 'desc' }, d.descricao || tipoDe[it.tabela]),
+            h('div', { class: 'sub' }, tipoDe[it.tabela] + (valor ? ' · ' + valor : '') + (d.data ? ' · ' + dataBR(d.data) : '')),
+            h('div', { class: 'sub' }, 'Apagado por ' + Juntos.nomeDe(it.apagado_por) + ' em ' + quando.toLocaleDateString('pt-BR') + ' ' + quando.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))),
+          h('button', { type: 'button', onclick: async () => {
+            try { await Juntos.restaurarItem(it.lid); itens.splice(itens.indexOf(it), 1); desenharLista(); toast('Restaurado.'); await recarregar(); }
+            catch (e) { toast(e.message); }
+          } }, 'Restaurar'));
+      }) : [h('p', { class: 'nota' }, 'A lixeira está vazia.')]));
+    };
+    desenharLista();
+    fechar = abrirFolha([
+      h('h3', {}, 'Lixeira do Juntos'),
+      h('p', { class: 'nota', style: 'margin:0 0 10px' }, 'Itens apagados nos últimos 30 dias. Depois disso somem de vez.'),
+      lista,
+      h('div', { class: 'acoes', style: 'margin-top:12px' }, h('button', { type: 'button', onclick: () => fechar() }, 'Fechar'))]);
   }
 
   // cartão do Ajustes: conta, pessoas, convite, meta

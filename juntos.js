@@ -89,7 +89,37 @@
   async function convidar(email) { exigirOnline(); const r = await N.criar('convites', { caixinha_id: st.espaco.id, email: email.trim().toLowerCase() }); st.convites.push(r[0]); guardarCache(); }
   async function apagarConvite(id) { exigirOnline(); await N.apagar('convites', 'id=eq.' + id); st.convites = st.convites.filter((c) => c.id !== id); guardarCache(); }
   async function renomear(nome) { exigirOnline(); await N.mudar('membros', 'caixinha_id=eq.' + st.espaco.id + '&user_id=eq.' + N.meuId(), { nome }); const m = st.membros.find((x) => x.user_id === N.meuId()); if (m) m.nome = nome; guardarCache(); }
+  // ---- proteção: lixeira (30 dias, guardada pelo banco) e cópia em arquivo ----
+  async function lixeira() {
+    exigirOnline();
+    return N.ler('j_lixeira', 'select=*&caixinha_id=eq.' + st.espaco.id + '&order=apagado_em.desc&limit=300');
+  }
+  async function restaurarItem(lid) { exigirOnline(); await N.rpc('restaurar_lixeira', { p_lid: lid }); await carregar(); }
+  // cópia de tudo do Juntos, lida agora da nuvem
+  async function copia() {
+    exigirOnline();
+    await carregar();
+    const itens = [];
+    Object.keys(TAB).forEach((nome) => st.linhas[nome].forEach((r) => itens.push({ tabela: TAB[nome], id: r.id, autor_id: r.autor_id, dados: r.dados })));
+    return JSON.stringify({ app: 'meu-caixa', tipo: 'juntos-copia', versao: 1, espaco: st.espaco.nome, exportadoEm: new Date().toISOString(),
+      membros: st.membros.map((m) => ({ user_id: m.user_id, nome: m.nome })), config: st.config, itens });
+  }
+  function lerCopia(texto) {
+    let d;
+    try { d = JSON.parse(texto); } catch (e) { throw new Error('Este arquivo não é uma cópia do Juntos.'); }
+    if (!d || d.app !== 'meu-caixa' || d.tipo !== 'juntos-copia' || !Array.isArray(d.itens)) throw new Error('Este arquivo não é uma cópia do Juntos (pode ser um arquivo do Privado).');
+    return d;
+  }
+  // recupera o que falta; o que já existe fica como está (nunca sobrescreve)
+  async function restaurarCopia(d) {
+    exigirOnline();
+    let criados = 0;
+    for (let i = 0; i < d.itens.length; i += 500) criados += await N.rpc('restaurar_copia', { p_caixinha: st.espaco.id, p_itens: d.itens.slice(i, i + 500) });
+    await carregar();
+    return criados;
+  }
+
   function sair() { N.sair(); zerar(); try { localStorage.removeItem(CACHE); } catch (e) {} }
 
-  root.Juntos = { passo: () => passo, st, pronto, carregar, listar, salvar, excluir, lerConfig, salvarConfig, criar, editar, convidar, apagarConvite, renomear, nomeDe, sair };
+  root.Juntos = { lixeira, restaurarItem, copia, lerCopia, restaurarCopia, TAB, passo: () => passo, st, pronto, carregar, listar, salvar, excluir, lerConfig, salvarConfig, criar, editar, convidar, apagarConvite, renomear, nomeDe, sair };
 })(typeof window !== 'undefined' ? window : globalThis);
