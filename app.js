@@ -137,8 +137,44 @@
     await recarregar();
   }
 
+  // ---------- ícones de traço (SVG), na cor do texto ----------
+  const ICO = {
+    ajustes: ['M12 15a3 3 0 100-6 3 3 0 000 6z', 'M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z'],
+    esq: ['M15 18l-6-6 6-6'], dir: ['M9 18l6-6-6-6'], baixo: ['M6 9l6 6 6-6'],
+    mais: ['M12 5v14', 'M5 12h14'],
+    sobe: ['M7 17L17 7', 'M8 7h9v9'], desce: ['M7 7l10 10', 'M17 8v9H8'],
+    repetir: ['M17 2l4 4-4 4', 'M3 11V9a3 3 0 013-3h15', 'M7 22l-4-4 4-4', 'M21 13v2a3 3 0 01-3 3H3'],
+    check: ['M5 12l5 5L20 7'],
+    escudo: ['M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', 'M9 12l2 2 4-4'],
+  };
+  function ico(nome, cls) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const s = document.createElementNS(NS, 'svg');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('class', 'ico' + (cls ? ' ' + cls : ''));
+    ICO[nome].forEach((d) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); s.append(p); });
+    return s;
+  }
+  // saldo grande: centavos menores, sinal visível
+  function dinheiroHeroi(c) {
+    const p = L.partesBRL(c);
+    return h('div', { class: 'heroi-v ' + (c < 0 ? 'neg' : '') },
+      h('span', { class: 'sr' }, L.formatBRL(c)),
+      p.sinal ? h('span', { class: 'heroi-sinal', 'aria-hidden': 'true' }, '−') : null,
+      h('span', { class: 'heroi-moeda', 'aria-hidden': 'true' }, p.moeda), h('span', { class: 'heroi-reais', 'aria-hidden': 'true' }, p.reais), h('span', { class: 'heroi-cent', 'aria-hidden': 'true' }, p.centavos));
+  }
+  // selos de uma linha: fixo (ícone de repetição), parcela 3/10, pendente
+  function selos(l) {
+    return [
+      l.fixo ? h('span', { class: 'selo selo-fixo' }, ico('repetir'), 'Fixo') : null,
+      l.parcelaTotal ? h('span', { class: 'selo' }, l.parcela + '/' + l.parcelaTotal) : null,
+      l.status === 'pendente' ? h('span', { class: 'selo selo-pend' }, 'Pendente') : null,
+    ].filter(Boolean);
+  }
+  const abrirItem = (l) => (l.fixo ? abrirFormularioFixo(l) : l.grupoId ? abrirFormularioParcela(l) : abrirFormulario(l));
+
   // ---------- tela principal ----------
   function desenhar() {
+    document.getElementById('app').className = (estado.tela === 'mes' || !estado.tela) ? 'tela-mes' : '';
     if (estado.tela !== 'juros' && estado.espaco === 'juntos' && !juntosPronto()) desenharJuntosSetup();
     else if (estado.tela === 'meta') desenharMeta();
     else desenharBase();
@@ -161,38 +197,69 @@
     const rotuloBalanco = (v) => (v > 0 ? 'positivo' : v < 0 ? 'negativo' : 'zerado');
     const classeBalanco = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
 
-    const app = document.getElementById('app');
-    app.replaceChildren(...[
-      h('div', { class: 'topo' },
-        h('button', { class: 'icone', 'aria-label': 'Ajustes', onclick: abrirAjustes }, '⚙'),
-        h('div', { style: 'display:flex;align-items:center;gap:6px' },
-          h('button', { class: 'icone', 'aria-label': 'Mês anterior', onclick: () => mudarMes(-1) }, '‹'),
-          h('div', { class: 'mes' }, L.MESES[mes - 1] + (ano !== hoje0.getFullYear() ? ' ' + ano : '')),
-          h('button', { class: 'icone', 'aria-label': 'Próximo mês', onclick: () => mudarMes(1) }, '›')),
-        h('div', { style: 'width:42px' })),
+    const hojeISO = L.hojeISO();
+    const mesDeHoje = L.chaveMes(ano, mes) === hojeISO.slice(0, 7);
+    const variacao = r.receitaPaga - r.despesaPaga; // o que já entrou menos o que já saiu neste mês
+    const aPagar = doMes.filter((l) => l.status === 'pendente' && l.tipo === 'despesa');
+    const aReceber = doMes.filter((l) => l.status === 'pendente' && l.tipo === 'receita');
+    const somaV = (xs) => xs.reduce((s, l) => s + l.valor, 0);
+    const bloco = (cls, ativo, rotulo, valor, sub, onclick, cor) => h('button', { class: 'bloco ' + cls + (ativo ? ' on' : ''), 'aria-pressed': String(ativo), onclick },
+      h('span', { class: 'bloco-rot' }, h('span', { class: 'dot', style: 'background:' + cor }), rotulo),
+      h('span', { class: 'bloco-v' }, valor),
+      h('span', { class: 'bloco-sub' }, sub));
 
+    // próximos vencimentos: pendentes de hoje até 30 dias (só olhando o mês de hoje)
+    let proximos = null;
+    if (mesDeHoje) {
+      const lim = new Date(hoje0); lim.setDate(lim.getDate() + 30);
+      const limISO = L.chaveMes(lim.getFullYear(), lim.getMonth() + 1) + '-' + String(lim.getDate()).padStart(2, '0');
+      const lista = L.todosLancamentos(estado.lancs, estado.fixos, estado.excecoes, limISO.slice(0, 7))
+        .filter((l) => l.status === 'pendente' && l.data >= hojeISO && l.data <= limISO)
+        .sort((a, b) => (a.data < b.data ? -1 : a.data > b.data ? 1 : 0)).slice(0, 4);
+      const quando = (iso) => {
+        const dif = Math.round((new Date(iso + 'T12:00') - new Date(hojeISO + 'T12:00')) / 864e5);
+        if (dif === 0) return 'Hoje';
+        if (dif === 1) return 'Amanhã';
+        return iso.slice(8, 10) + ' ' + L.MESES[+iso.slice(5, 7) - 1].slice(0, 3).toLowerCase();
+      };
+      if (lista.length) {
+        proximos = h('section', { class: 'cartao prox' },
+          h('h2', { class: 'cartao-tit' }, 'Próximos vencimentos'),
+          ...lista.map((l) => h('button', { class: 'prox-linha', onclick: () => abrirItem(l) },
+            h('span', { class: 'prox-dia' + (quando(l.data) === 'Hoje' ? ' hoje' : '') }, quando(l.data)),
+            h('span', { class: 'prox-meio' }, h('span', { class: 'prox-desc' }, l.descricao), h('span', { class: 'prox-selos' }, ...selos(l).filter((x) => !x.classList.contains('selo-pend')))),
+            h('span', { class: 'valor ' + (l.tipo === 'receita' ? 'pos' : 'neg') }, (l.tipo === 'receita' ? '+' : '−') + L.formatBRL(l.valor)))));
+      }
+    }
+
+    const semSaldo = !estado.cfg.saldoDefinido;
+    const colResumo = h('div', { class: 'col-resumo' },
       !estado.persistente && h('div', { class: 'aviso' }, 'Este navegador não está guardando dados: o que você lançar some ao fechar a página.'),
+      semSaldo && h('section', { class: 'cartao convite' },
+        h('div', { class: 'convite-txt' }, h('strong', {}, 'Qual é o seu saldo hoje?'), h('span', {}, 'Informe uma vez e o app calcula o resto.')),
+        h('button', { class: 'btn-acao', onclick: abrirAjustes }, 'Informar saldo')),
       estado.persistente && avisoBackup(),
 
-      h('div', { class: 'hero' },
-        h('div', { class: 'rotulo' }, 'Saldo atual'),
-        h('div', { class: 'grande ' + classeSinal(atual) }, L.formatBRL(atual)),
-        h('div', { class: 'prev' }, 'Previsto no fim do mês: ',
-          h('span', { class: classeSinal(previsto) }, L.formatBRL(previsto)))),
+      h('section', { class: 'heroi' },
+        h('div', { class: 'heroi-rot' }, 'Saldo atual'),
+        dinheiroHeroi(atual),
+        mesDeHoje && (r.receitaPaga || r.despesaPaga)
+          ? h('div', { class: 'heroi-var ' + (variacao < 0 ? 'neg' : 'pos') }, ico(variacao < 0 ? 'desce' : 'sobe'), (variacao < 0 ? '−' : '+') + L.formatBRL(Math.abs(variacao)), h('span', { class: 'heroi-var-txt' }, ' neste mês'))
+          : null,
+        h('div', { class: 'heroi-prev' }, 'Previsto no fim do mês ', h('span', { class: 'valor ' + classeSinal(previsto) }, L.formatBRL(previsto)))),
 
-      h('div', { class: 'duplo' },
-        h('button', { class: 'caixa filtro' + (estado.filtroTipo === 'receita' ? ' ativo-rec' : ''), 'aria-pressed': String(estado.filtroTipo === 'receita'), onclick: () => alternarTipo('receita') },
-          h('div', { class: 't' }, h('span', { class: 'bolinha', style: 'background:var(--verde)' }, '+'), 'Receitas'),
-          h('div', { class: 'v' }, L.formatBRL(r.receitaPaga)),
-          h('div', { class: 'p' }, 'Previsto ' + L.formatBRL(r.receitaPrevista))),
-        h('button', { class: 'caixa filtro' + (estado.filtroTipo === 'despesa' ? ' ativo-des' : ''), 'aria-pressed': String(estado.filtroTipo === 'despesa'), onclick: () => alternarTipo('despesa') },
-          h('div', { class: 't' }, h('span', { class: 'bolinha', style: 'background:var(--vermelho)' }, '−'), 'Despesas'),
-          h('div', { class: 'v' }, L.formatBRL(r.despesaPaga)),
-          h('div', { class: 'p' }, 'Previsto ' + L.formatBRL(r.despesaPrevista)))),
+      h('div', { class: 'blocos' },
+        bloco('b-rec', estado.filtroTipo === 'receita', 'Entradas', L.formatBRL(r.receitaPaga), 'de ' + L.formatBRL(r.receitaPrevista), () => alternarTipo('receita'), 'var(--entrada)'),
+        bloco('b-des', estado.filtroTipo === 'despesa', 'Saídas', L.formatBRL(r.despesaPaga), 'de ' + L.formatBRL(r.despesaPrevista), () => alternarTipo('despesa'), 'var(--saida)'),
+        bloco('b-pend', estado.soPendentes, 'A pagar', L.formatBRL(somaV(aPagar)),
+          aPagar.length + (aPagar.length === 1 ? ' pendente' : ' pendentes') + (aReceber.length ? ' · ' + aReceber.length + ' a receber' : ''),
+          () => { estado.soPendentes = !estado.soPendentes; desenhar(); }, 'var(--pendente)')),
 
+      proximos,
       cartaoBalanco(L.composicaoMes(doMes), rotuloBalanco, classeBalanco),
-      cartaoOrcamento(doMes, t),
+      cartaoOrcamento(doMes, t));
 
+    const colLista = h('div', { class: 'col-lista' },
       h('div', { class: 'cab-lista' },
         h('h2', {}, 'Lançamentos' + (doMes.length ? ' (' + itens.length + (itens.length !== doMes.length ? ' de ' + doMes.length : '') + ')' : '')),
         h('div', { class: 'chips' },
@@ -204,11 +271,21 @@
       itens.length
         ? (estado.agrupar ? visaoCategorias(itens) : h('div', { class: 'lista' }, itens.map(linhaItem)))
         : h('div', { class: 'lista' }, h('div', { class: 'vazio' },
-          doMes.length ? 'Nenhum lançamento com esse filtro.' : 'Nada lançado neste mês.\nToque no + para começar.')),
+          doMes.length ? 'Nenhum lançamento com esse filtro.' : 'Nada lançado neste mês.\nToque no + para começar.')));
 
-      h('button', { class: 'fab', 'aria-label': 'Novo lançamento', onclick: () => { if (estado.espaco === 'juntos' && Juntos.st.offline) { toast('Sem internet: para lançar no Juntos, volte a ficar online.'); return; } abrirFormulario(null); } }, '+'),
+    const app = document.getElementById('app');
+    app.replaceChildren(...[
+      h('div', { class: 'topo' },
+        h('button', { class: 'icone', 'aria-label': 'Ajustes', onclick: abrirAjustes }, ico('ajustes')),
+        h('div', { class: 'topo-mes' },
+          h('button', { class: 'icone', 'aria-label': 'Mês anterior', onclick: () => mudarMes(-1) }, ico('esq')),
+          h('div', { class: 'mes' }, L.MESES[mes - 1] + (ano !== hoje0.getFullYear() ? ' ' + ano : '')),
+          h('button', { class: 'icone', 'aria-label': 'Próximo mês', onclick: () => mudarMes(1) }, ico('dir'))),
+        h('div', { style: 'width:44px' })),
+      h('div', { class: 'grade-mes' }, colResumo, colLista),
+      h('button', { class: 'fab', 'aria-label': 'Novo lançamento', onclick: () => { if (estado.espaco === 'juntos' && Juntos.st.offline) { toast('Sem internet: para lançar no Juntos, volte a ficar online.'); return; } abrirFormulario(null); } }, ico('mais')),
       barraInferior()
-    ].filter(Boolean)); // tira os "false"/"null" dos avisos que não se aplicam
+    ].filter(Boolean));
   }
 
   // ---------- orçamento por categoria ----------
@@ -218,7 +295,7 @@
     const editar = () => abrirOrcamento(todosItens);
     if (!o.linhas.length) {
       return h('div', { class: 'caixa orc' },
-        h('div', { class: 't' }, h('span', { class: 'bolinha', style: 'background:var(--acento)' }, '◔'), 'Orçamento do mês'),
+        h('h2', { class: 'cartao-tit' }, 'Orçamento do mês'),
         h('p', { class: 'nota', style: 'margin:8px 0 12px' }, 'Defina quanto quer gastar por categoria e acompanhe aqui, durante o mês.'),
         h('div', { class: 'acoes' }, h('button', { type: 'button', onclick: editar }, 'Definir limites')));
     }
@@ -226,7 +303,7 @@
       ? h('div', { class: 'orc-aviso neg' }, o.estouradas === 1 ? '1 categoria passou do limite' : o.estouradas + ' categorias passaram do limite')
       : o.atencao ? h('div', { class: 'orc-aviso' }, o.atencao === 1 ? '1 categoria perto do limite' : o.atencao + ' categorias perto do limite') : null;
     return h('div', { class: 'caixa orc' },
-      h('div', { class: 't' }, h('span', { class: 'bolinha', style: 'background:var(--acento)' }, '◔'), 'Orçamento do mês'),
+      h('h2', { class: 'cartao-tit' }, 'Orçamento do mês'),
       h('div', { class: 'orc-total' }, L.formatBRL(o.totalGasto) + ' ', h('span', { class: 'sub' }, 'de ' + L.formatBRL(o.totalLimite))),
       aviso,
       ...o.linhas.map((x) => h('div', { class: 'orc-linha ' + x.estado },
@@ -301,7 +378,10 @@
     return h('div', { class: 'grupos' }, grupos.map((g) => {
       const aberto = estado.abertas.has(g.chave);
       const pct = g.sinal === '−' ? Math.round((g.total / totalDes) * 100) : null;
+      const pendG = g.itens.filter((l) => l.status === 'pendente');
+      const pendTotal = pendG.reduce((s, l) => s + l.valor, 0);
       return h('div', { class: 'grupo' },
+        h('div', { class: 'grupo-linha' },
         h('button', { class: 'grupo-cab', 'aria-expanded': String(aberto), onclick: () => { aberto ? estado.abertas.delete(g.chave) : estado.abertas.add(g.chave); desenhar(); } },
           h('span', { class: 'ponto', style: 'background:' + g.cor }),
           h('span', { class: 'grupo-meio' },
@@ -309,11 +389,10 @@
             h('span', { class: 'sub' }, g.itens.length + (g.itens.length === 1 ? ' item' : ' itens') + (g.pendentes ? ' · ' + g.pendentes + ' pendente' + (g.pendentes === 1 ? '' : 's') : ' · tudo pago')),
             pct != null && h('span', { class: 'barra-cat' }, h('span', { style: 'width:' + Math.max(pct, 2) + '%;background:' + g.cor }))),
           h('span', { class: 'grupo-val' }, L.formatBRL(g.total), pct != null && h('span', { class: 'sub' }, pct + '%')),
-          h('span', { class: 'seta' }, aberto ? '▾' : '▸')),
-        aberto && h('div', { class: 'grupo-corpo' },
-          g.itens.map(linhaItem),
-          g.pendentes > 0 && h('button', { class: 'pagar-tudo', onclick: () => pagarTudo(g.itens) },
-            (g.sinal === '+' ? 'Marcar tudo como recebido' : 'Marcar tudo como pago') + ' (' + g.pendentes + ')')));
+          h('span', { class: 'seta' + (aberto ? ' aberta' : '') }, ico('baixo'))),
+        pendG.length > 0 && h('button', { class: 'pagar-cat', 'aria-label': (g.sinal === '+' ? 'Receber' : 'Pagar') + ' tudo de ' + g.nome,
+          onclick: () => confirmarPagarTudo(g, pendG, pendTotal) }, ico('check'), (g.sinal === '+' ? 'Receber' : 'Pagar') + ' ' + pendG.length)),
+        aberto && h('div', { class: 'grupo-corpo' }, g.itens.map(linhaItem)));
     }));
   }
 
@@ -330,10 +409,10 @@
   function donutSVG(c) {
     const R = 42, C = 2 * Math.PI * R;
     const svg = svgEl('svg', { viewBox: '0 0 120 120', role: 'img', 'aria-label': 'Receitas ' + c.pctRec + '% e despesas ' + c.pctDes + '% do mês' });
-    svg.append(svgEl('circle', { cx: 60, cy: 60, r: R, fill: 'none', stroke: '#26352f', 'stroke-width': 12 }));
+    svg.append(svgEl('circle', { cx: 60, cy: 60, r: R, fill: 'none', stroke: 'var(--borda)', 'stroke-width': 12 }));
     const total = c.totalRec + c.totalDes;
     let acumulado = 0;
-    [[c.recPago, '#6fcf9f', 1], [c.recPend, '#6fcf9f', 0.4], [c.desPago, '#ee8470', 1], [c.desPend, '#ee8470', 0.4]].forEach(([v, cor, op]) => {
+    [[c.recPago, 'var(--entrada)', 1], [c.recPend, 'var(--entrada)', 0.4], [c.desPago, 'var(--saida)', 1], [c.desPend, 'var(--saida)', 0.4]].forEach(([v, cor, op]) => {
       if (!v || !total) return;
       const len = (v / total) * C;
       svg.append(svgEl('circle', {
@@ -357,7 +436,7 @@
         h('div', { class: 'p' }, nome + ' · ' + itens(n)),
         h('div', { class: 'v2' }, L.formatBRL(valor) + (vazio ? '' : ' · ' + pct + '%'))));
     return h('div', { class: 'caixa balanco' },
-      h('div', { class: 't' }, h('span', { class: 'bolinha', style: 'background:var(--acento)' }, '='), 'Balanço do mês'),
+      h('h2', { class: 'cartao-tit' }, 'Balanço do mês'),
       h('div', { class: 'balanco-corpo' },
         h('div', { class: 'donut' },
           donutSVG(c),
@@ -366,8 +445,8 @@
             h('div', { class: 'valc ' + classeBalanco(c.balancoPrevisto), style: 'font-size:' + tamanhoCentro(L.formatBRL(c.balancoPrevisto)) + 'px' }, L.formatBRL(c.balancoPrevisto)),
             h('div', { class: 'rot' }, vazio ? 'sem lançamentos' : rotuloBalanco(c.balancoPrevisto)))),
         h('div', { class: 'legenda' },
-          linha('var(--verde)', 'Receitas', c.nRec, c.totalRec, c.pctRec),
-          linha('var(--vermelho)', 'Despesas', c.nDes, c.totalDes, c.pctDes))),
+          linha('var(--entrada)', 'Receitas', c.nRec, c.totalRec, c.pctRec),
+          linha('var(--saida)', 'Despesas', c.nDes, c.totalDes, c.pctDes))),
       h('div', { class: 'realizado' },
         h('span', {}, 'Já realizado (pago/recebido)'),
         h('span', { class: classeBalanco(c.balancoConsolidado) }, L.formatBRL(c.balancoConsolidado))),
@@ -385,9 +464,9 @@
     const dias = diasSemBackup();
     const temDados = estado.lancs.length + estado.fixos.length >= 5;
     if (!temDados || (dias !== null && dias <= 30)) return null;
-    return h('button', { class: 'aviso aviso-btn', onclick: abrirAjustes },
-      dias === null ? 'Você ainda não fez backup dos seus dados. Toque aqui para fazer agora.'
-        : 'Seu último backup foi há ' + dias + ' dias. Toque aqui para atualizar.');
+    return h('button', { class: 'lembrete', onclick: abrirAjustes }, ico('escudo'),
+      h('span', {}, dias === null ? 'Faça um backup dos seus dados' : 'Último backup há ' + dias + ' dias'),
+      h('span', { class: 'lembrete-acao' }, dias === null ? 'Fazer' : 'Atualizar'));
   }
 
   // ---------- calculadora de juros compostos ----------
@@ -772,13 +851,46 @@
     return { el, sel, valor: () => sel.value || null };
   }
 
+  // marca todos os pendentes de uma lista como pagos; devolve a função que desfaz
   async function pagarTudo(itens) {
+    const antes = [];
     for (const l of itens) {
       if (l.status !== 'pendente') continue;
-      if (l.fixo) { const e = excDe(l.fixoId, l.mes); e.status = 'pago'; await DB.salvarExcecao(e); }
-      else { const x = estado.lancs.find((y) => y.id === l.id); x.status = 'pago'; delete x.manualPendente; await DB.salvarLancamento(x); }
+      if (l.fixo) {
+        const e = excDe(l.fixoId, l.mes);
+        antes.push({ fixo: true, obj: e, status: e.status });
+        e.status = 'pago'; await DB.salvarExcecao(e);
+      } else {
+        const x = estado.lancs.find((y) => y.id === l.id);
+        antes.push({ fixo: false, obj: x, status: x.status, manual: x.manualPendente });
+        x.status = 'pago'; delete x.manualPendente; await DB.salvarLancamento(x);
+      }
     }
     await recarregar();
+    return async () => {
+      for (const a of antes) {
+        if (a.fixo) { if (a.status === undefined) delete a.obj.status; else a.obj.status = a.status; await DB.salvarExcecao(a.obj); }
+        else { a.obj.status = a.status; if (a.manual) a.obj.manualPendente = true; await DB.salvarLancamento(a.obj); }
+      }
+      await recarregar();
+    };
+  }
+  function confirmarPagarTudo(g, pendG, total) {
+    const rec = g.sinal === '+';
+    let fechar;
+    const ok = async () => {
+      fechar();
+      try {
+        const desfazer = await pagarTudo(pendG);
+        toast((rec ? 'Recebido: ' : 'Pago: ') + g.nome + ' (' + pendG.length + ')', 'Desfazer', desfazer);
+      } catch (e) { toast(e.message || 'Não foi possível salvar.'); }
+    };
+    fechar = abrirFolha([
+      h('h3', {}, (rec ? 'Receber' : 'Pagar') + ' tudo de ' + g.nome + '?'),
+      h('p', { class: 'nota', style: 'margin:0 0 12px' }, pendG.length + (pendG.length === 1 ? ' item pendente' : ' itens pendentes') + ' deste mês vão ficar como ' + (rec ? 'recebidos' : 'pagos') + '. Dá para desfazer logo em seguida.'),
+      h('div', { class: 'conf-lista' }, ...pendG.map((l) => h('div', { class: 'conf-linha' }, h('span', {}, L.rotulo(l)), h('span', { class: 'valor' }, L.formatBRL(l.valor))))),
+      h('div', { class: 'conf-total' }, h('span', {}, 'Total'), h('span', { class: 'valor' }, L.formatBRL(total))),
+      h('div', { class: 'acoes' }, h('button', { type: 'button', class: 'primario', onclick: ok }, (rec ? 'Receber ' : 'Pagar ') + pendG.length + (pendG.length === 1 ? ' item' : ' itens')), h('button', { type: 'button', onclick: () => fechar() }, 'Cancelar'))]);
   }
 
   // ---------- campo de valor com somador ----------
@@ -1344,7 +1456,7 @@
 
   // ---------- atualizar o app ----------
   // Apaga só os arquivos guardados do app (cache) e o service worker; o banco com os lançamentos não é tocado.
-  const VERSAO_APP = '18';
+  const VERSAO_APP = '19';
   async function atualizarApp(btn) {
     btn.textContent = 'Atualizando…'; btn.disabled = true;
     try {
@@ -1517,11 +1629,12 @@
   const dataBR = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
   const mesBR = (ym) => L.MESES[+ym.slice(5, 7) - 1] + '/' + ym.slice(0, 4);
 
-  function toast(txt) {
+  function toast(txt, rotuloAcao, acao) {
     document.querySelectorAll('.toast').forEach((t) => t.remove());
-    const t = h('div', { class: 'toast', role: 'status' }, txt);
+    const t = h('div', { class: 'toast' + (acao ? ' com-acao' : ''), role: 'status' }, h('span', {}, txt),
+      acao ? h('button', { type: 'button', class: 'toast-acao', onclick: async () => { t.remove(); await acao(); } }, rotuloAcao) : null);
     document.body.append(t);
-    setTimeout(() => t.remove(), 4500);
+    setTimeout(() => t.remove(), acao ? 7000 : 4500);
   }
   addEventListener('unhandledrejection', (e) => {
     const r = e.reason;
@@ -1981,6 +2094,5 @@
     Sync.aoReceber = async () => { if (estado.espaco !== 'juntos' && !document.querySelector('.fundo')) await recarregar(); };
     await recarregar();
     Sync.iniciar();
-    if (!estado.cfg.saldoDefinido) abrirAjustes();
   })();
 })();

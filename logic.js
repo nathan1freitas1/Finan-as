@@ -122,11 +122,15 @@
   const filtrar = (itens, tipo, soPendentes) =>
     itens.filter((l) => (!tipo || l.tipo === tipo) && (!soPendentes || l.status === 'pendente'));
 
-  function formatBRL(centavos) {
-    const neg = centavos < 0;
-    const abs = Math.abs(centavos);
-    const inteiro = Math.floor(abs / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-    return (neg ? '-' : '') + 'R$ ' + inteiro + ',' + pad(abs % 100);
+  // Dinheiro sempre pelo formatador oficial do navegador (pt-BR, BRL). O espaço especial depois do "R$"
+  // vira espaço comum para o texto ficar igual em todo lugar; na tela, o CSS impede a quebra de linha.
+  const FMT_BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  function formatBRL(centavos) { return FMT_BRL.format(centavos / 100).replace(/\u00a0/g, ' '); }
+  // Pedaços do valor (sinal, "R$", reais, centavos) para mostrar os centavos menores no saldo principal.
+  function partesBRL(centavos) {
+    const p = FMT_BRL.formatToParts(centavos / 100);
+    const pega = (tipos) => p.filter((x) => tipos.includes(x.type)).map((x) => x.value).join('');
+    return { sinal: pega(['minusSign']), moeda: pega(['currency']), reais: pega(['integer', 'group']), centavos: pega(['decimal', 'fraction']) };
   }
 
   // "1.234,56" | "1234,56" | "12.50" | "R$ 10" -> centavos; inválido -> null
@@ -431,5 +435,5 @@
 
   const todosLancamentos = (lancs, fixos, excecoes, ateChave) => lancs.concat(expandirFixos(fixos, excecoes, ateChave));
 
-  return { resumoCaixinha, simularMeta, orcamentoMes, mediaGastos, historicoMeses, gastosPorCategoria, CATEGORIAS, categoriaDe, agruparPorCategoria, vencidosPendentes, parsePercentual, textoPrazo, rotuloMeses, simularJuros, composicaoMes, previsao, resumoPrevisao, compacto, balancoMes, filtrar, gerarParcelas, rotulo, chaveParaIdx, idxParaChave, chaveAnterior, chaveProxima, dataDoFixo, expandirFixos, todosLancamentos, MESES, sinal, hojeISO, chaveMes, ultimoDia, statusPadrao, saldoAtual, saldoPrevistoFimMes, doMes, resumoMes, formatBRL, parseValor, valorParaInput, formatData };
+  return { partesBRL, resumoCaixinha, simularMeta, orcamentoMes, mediaGastos, historicoMeses, gastosPorCategoria, CATEGORIAS, categoriaDe, agruparPorCategoria, vencidosPendentes, parsePercentual, textoPrazo, rotuloMeses, simularJuros, composicaoMes, previsao, resumoPrevisao, compacto, balancoMes, filtrar, gerarParcelas, rotulo, chaveParaIdx, idxParaChave, chaveAnterior, chaveProxima, dataDoFixo, expandirFixos, todosLancamentos, MESES, sinal, hojeISO, chaveMes, ultimoDia, statusPadrao, saldoAtual, saldoPrevistoFimMes, doMes, resumoMes, formatBRL, parseValor, valorParaInput, formatData };
 });

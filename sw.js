@@ -1,7 +1,7 @@
 /* Service worker do Meu Caixa: deixa o app abrir sem internet.
    Estratégia: rede primeiro, com o guardado como reserva (sem internet o app continua abrindo).
    Ao publicar uma versão nova, troque o número em VERSAO para limpar o guardado antigo. */
-const VERSAO = 'v18';
+const VERSAO = 'v19';
 const CACHE = 'meu-caixa-' + VERSAO;
 const ARQUIVOS = [
   './', 'index.html', 'inicio.js', 'styles.css', 'logic.js', 'db.js', 'fatura.js', 'nuvem.js', 'juntos.js', 'sync.js', 'app.js', 'manifest.webmanifest', 'bricolage.woff2', 'instrument.woff2',

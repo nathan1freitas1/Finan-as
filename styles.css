@@ -378,3 +378,128 @@ button.link { color: var(--acento); font-size: 13px; padding: 0; }
 .lx-item .meio { flex: 1; min-width: 0; }
 .lx-item .desc { font-weight: 600; }
 .lx-item .sub { font-size: 12px; color: var(--suave); }
+
+/* =====================================================================
+   PADRÃO VISUAL v2 (docs/padrao-visual.md) — CSS novo usa só estas variáveis
+   ===================================================================== */
+:root {
+  --fundo: #0d1411; --superficie: #141e1a; --superficie-2: #1b2823; --borda: #26352f;
+  --texto-1: #ecefe8; --texto-2: #b7c4bd; --texto-3: #8c9f96; --texto-4: #62736b;
+  --primaria: #7fa8ff; --acao: #7fa8ff; --sobre-acao: #0b1330;
+  --entrada: #6fcf9f; --saida: #ef8a76; --pendente: #e6b04b;
+  --t-xs: 12px; --t-s: 14px; --t-m: 16px; --t-l: 20px; --t-xl: 28px; --t-hero: 44px;
+  --r-selo: 6px; --r-campo: 10px; --r-cartao: 16px; --r-folha: 24px; --r-pilula: 999px;
+  --e-1: 4px; --e-2: 8px; --e-3: 12px; --e-4: 16px; --e-6: 24px; --e-8: 32px; --e-12: 48px;
+  --sombra: 0 8px 24px rgba(0, 0, 0, .35);
+  --tempo: 180ms; --curva: cubic-bezier(.2, .8, .2, 1);
+  /* nomes antigos apontam para o padrão novo, para as telas ainda não refeitas ficarem coerentes */
+  --bg: var(--fundo); --card: var(--superficie); --card2: var(--superficie-2); --texto: var(--texto-1); --suave: var(--texto-3);
+  --verde: var(--entrada); --vermelho: var(--saida); --acento: var(--primaria); --sobre: var(--sobre-acao);
+}
+.ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.valor, .heroi-v, .bloco-v, .selo { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pos { color: var(--entrada); } .neg { color: var(--saida); }
+button, .bloco, .prox-linha, .pagar-cat { transition: background-color var(--tempo) var(--curva), transform var(--tempo) var(--curva), color var(--tempo) var(--curva); }
+:focus-visible { outline: 2px solid var(--primaria); outline-offset: 2px; }
+
+/* topo */
+.tela-mes .topo { padding: var(--e-1) 0 var(--e-3); }
+.tela-mes .topo-mes { display: flex; align-items: center; gap: var(--e-1); }
+.tela-mes .topo .mes { font-family: var(--display); font-size: var(--t-l); font-weight: 600; min-width: 120px; text-align: center; }
+.tela-mes .icone { width: 44px; height: 44px; border-radius: var(--r-pilula); display: grid; place-items: center; color: var(--texto-2); }
+.tela-mes .icone:active { background: var(--superficie-2); }
+
+/* saldo: o destaque da tela */
+.heroi { padding: var(--e-4) 0 var(--e-6); text-align: left; }
+.heroi-rot { color: var(--texto-3); font-size: var(--t-s); margin-bottom: var(--e-1); }
+.heroi-v { display: flex; align-items: baseline; gap: var(--e-1); font-family: var(--display); color: var(--texto-1); letter-spacing: -0.02em; line-height: 1.1; }
+.heroi-v.neg { color: var(--saida); }
+.heroi-sinal { font-size: var(--t-xl); font-weight: 600; }
+.heroi-moeda { font-size: var(--t-l); font-weight: 500; color: var(--texto-2); margin-right: var(--e-1); }
+.heroi-v.neg .heroi-moeda { color: inherit; }
+.heroi-reais { font-size: var(--t-hero); font-weight: 700; }
+.heroi-cent { font-size: var(--t-xl); font-weight: 600; color: var(--texto-2); }
+.heroi-v.neg .heroi-cent { color: inherit; }
+.heroi-var { display: inline-flex; align-items: center; gap: var(--e-1); margin-top: var(--e-2); font-size: var(--t-s); font-weight: 600; font-variant-numeric: tabular-nums; }
+.heroi-var .ico { width: 16px; height: 16px; }
+.heroi-var-txt { color: var(--texto-3); font-weight: 400; }
+.heroi-prev { margin-top: var(--e-1); font-size: var(--t-s); color: var(--texto-3); }
+
+/* resumo do mês em 3 blocos (tocar filtra a lista, como antes) */
+.blocos { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--e-2); margin-bottom: var(--e-4); }
+.bloco { display: flex; flex-direction: column; align-items: flex-start; gap: var(--e-1); min-width: 0; padding: var(--e-3); background: var(--superficie); border: 1px solid transparent; border-radius: var(--r-cartao); text-align: left; color: var(--texto-1); }
+.bloco:active { transform: scale(.98); }
+.bloco.on { border-color: var(--primaria); background: var(--superficie-2); }
+.bloco-rot { display: flex; align-items: center; gap: var(--e-2); font-size: var(--t-xs); color: var(--texto-3); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: var(--r-pilula); flex: none; }
+.bloco-v { font-family: var(--display); font-size: var(--t-m); font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.bloco-sub { font-size: var(--t-xs); color: var(--texto-3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* cartões */
+.cartao, .tela-mes .caixa { background: var(--superficie); border-radius: var(--r-cartao); padding: var(--e-4); margin-bottom: var(--e-4); }
+.cartao-tit { margin: 0 0 var(--e-3); font-family: var(--fonte); font-size: var(--t-m); font-weight: 600; color: var(--texto-1); }
+
+/* próximos vencimentos */
+.prox-linha { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: var(--e-3); width: 100%; padding: var(--e-3) 0; border-top: 1px solid var(--borda); text-align: left; color: var(--texto-1); }
+.prox-linha:first-of-type { border-top: 0; padding-top: 0; }
+.prox-linha:active { background: var(--superficie-2); }
+.prox-dia { font-size: var(--t-xs); font-weight: 600; color: var(--texto-3); }
+.prox-dia.hoje { color: var(--pendente); }
+.prox-meio { display: flex; flex-direction: column; gap: var(--e-1); min-width: 0; }
+.prox-desc { font-size: var(--t-s); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prox-selos { display: flex; gap: var(--e-1); }
+.prox-selos:empty { display: none; }
+.prox-linha .valor { font-size: var(--t-s); font-weight: 600; text-align: right; }
+
+/* selos */
+.selo { display: inline-flex; align-items: center; gap: var(--e-1); padding: 2px var(--e-2); border-radius: var(--r-selo); background: var(--superficie-2); color: var(--texto-2); font-size: var(--t-xs); line-height: 16px; }
+.selo .ico { width: 12px; height: 12px; }
+.selo-pend { background: rgba(230, 176, 75, .14); color: var(--pendente); }
+
+/* convite para informar o saldo (no lugar de abrir o Ajustes sozinho) */
+.convite { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); border: 1px solid var(--primaria); }
+.convite-txt { display: flex; flex-direction: column; gap: var(--e-1); font-size: var(--t-s); color: var(--texto-2); }
+.convite-txt strong { font-size: var(--t-m); color: var(--texto-1); }
+.btn-acao { padding: var(--e-3) var(--e-4); border-radius: var(--r-campo); background: var(--acao); color: var(--sobre-acao); font-weight: 600; font-size: var(--t-s); white-space: nowrap; }
+.btn-acao:active { transform: scale(.97); }
+
+/* lembrete de backup: discreto */
+.lembrete { display: flex; align-items: center; gap: var(--e-3); width: 100%; padding: var(--e-3) var(--e-4); margin-bottom: var(--e-2); border-radius: var(--r-cartao); background: var(--superficie); color: var(--texto-2); font-size: var(--t-s); text-align: left; }
+.lembrete .ico { color: var(--texto-3); }
+.lembrete span:nth-of-type(1) { flex: 1; }
+.lembrete-acao { color: var(--primaria); font-weight: 600; }
+
+/* botão + (ação principal da tela) */
+.tela-mes .fab { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--r-cartao); background: var(--acao); color: var(--sobre-acao); box-shadow: var(--sombra); }
+.tela-mes .fab .ico { width: 24px; height: 24px; stroke-width: 2.25; }
+
+/* pagar a categoria inteira */
+.grupo-linha { display: flex; align-items: center; }
+.grupo-linha .grupo-cab { flex: 1; min-width: 0; }
+.grupo-cab .seta { display: grid; color: var(--texto-3); transition: transform var(--tempo) var(--curva); }
+.grupo-cab .seta.aberta { transform: rotate(180deg); }
+.pagar-cat { display: inline-flex; align-items: center; gap: var(--e-1); margin-right: var(--e-3); padding: var(--e-2) var(--e-3); border-radius: var(--r-pilula); background: var(--superficie-2); color: var(--texto-1); font-size: var(--t-xs); font-weight: 600; white-space: nowrap; }
+.pagar-cat .ico { width: 14px; height: 14px; color: var(--entrada); }
+.pagar-cat:active { transform: scale(.96); }
+.conf-lista { max-height: 40vh; overflow-y: auto; margin-bottom: var(--e-2); }
+.conf-linha, .conf-total { display: flex; justify-content: space-between; gap: var(--e-3); padding: var(--e-2) 0; font-size: var(--t-s); color: var(--texto-2); border-top: 1px solid var(--borda); }
+.conf-total { font-weight: 700; color: var(--texto-1); margin-bottom: var(--e-4); }
+
+/* aviso "Salvo" / "Desfazer" */
+.toast { display: flex; align-items: center; gap: var(--e-4); background: var(--superficie-2); color: var(--texto-1); border-radius: var(--r-campo); box-shadow: var(--sombra); font-size: var(--t-s); padding: var(--e-3) var(--e-4); animation: toast-entra var(--tempo) var(--curva); }
+.toast-acao { color: var(--primaria); font-weight: 700; padding: var(--e-1) var(--e-2); }
+@keyframes toast-entra { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+/* computador: duas colunas (resumo | lançamentos) */
+@media (min-width: 1024px) {
+  #app.tela-mes { max-width: 1120px; padding-left: var(--e-8); padding-right: var(--e-8); }
+  .grade-mes { display: grid; grid-template-columns: minmax(360px, 420px) 1fr; gap: var(--e-8); align-items: start; }
+  .col-lista { min-width: 0; }
+  .tela-mes .fab { right: var(--e-6); bottom: 96px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+}
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
