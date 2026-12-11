@@ -503,3 +503,22 @@ button, .bloco, .prox-linha, .pagar-cat { transition: background-color var(--tem
 }
 
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* acabamento v20 (12/2026): listas sem pontilhado, campos no padrão do app, computador */
+.item .lider { border-bottom: 0; margin-bottom: 0; }
+select, textarea { font: inherit; color: inherit; }
+label.campo select, .imp-meio select {
+  -webkit-appearance: none; appearance: none; cursor: pointer;
+  padding-right: 40px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238c9f96' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right var(--e-3) center; background-size: 18px;
+}
+.imp-meio select { padding-right: 28px; background-position: right var(--e-2) center; background-size: 14px; }
+input[type=date], input[type=month] { color-scheme: dark; }
+input[type=date]::-webkit-calendar-picker-indicator, input[type=month]::-webkit-calendar-picker-indicator { opacity: .55; cursor: pointer; }
+.link-fatura { display: flex; align-items: center; justify-content: center; gap: var(--e-2); }
+.link-fatura .ico { width: 18px; height: 18px; }
+@media (min-width: 1024px) {
+  .barra { left: 50%; right: auto; width: 480px; margin: 0; transform: translateX(-50%); bottom: var(--e-4); padding: var(--e-2) 0; border: 1px solid var(--borda); border-radius: var(--r-cartao); box-shadow: var(--sombra); }
+  .tela-mes .fab { right: max(var(--e-6), calc(50% - 560px + var(--e-8))); bottom: var(--e-4); }
+}

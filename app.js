@@ -146,6 +146,7 @@
     repetir: ['M17 2l4 4-4 4', 'M3 11V9a3 3 0 013-3h15', 'M7 22l-4-4 4-4', 'M21 13v2a3 3 0 01-3 3H3'],
     check: ['M5 12l5 5L20 7'],
     escudo: ['M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', 'M9 12l2 2 4-4'],
+    documento: ['M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z', 'M14 3v5h5', 'M9 13h6', 'M9 17h6'],
   };
   function ico(nome, cls) {
     const NS = 'http://www.w3.org/2000/svg';
@@ -828,7 +829,7 @@
       }, pago ? '✓' : ''),
       h('div', { class: 'meio' },
         h('div', { class: 'desc' }, L.rotulo(l)),
-        h('div', { class: 'sub' }, L.formatData(l.data) + (l.fixo ? ' · fixo' : '') + (l.titular ? ' · ' + l.titular : '') + (estado.espaco === 'juntos' && l.autorNome ? ' · ' + l.autorNome : '') + (l.categoria && !estado.agrupar ? ' · ' + L.categoriaDe(l.categoria).nome : '') + (pago ? '' : ' · pendente'))),
+        h('div', { class: 'sub' }, L.formatData(l.data) + (l.fixo ? ' · fixo' : '') + (l.titular ? ' · ' + l.titular : '') + (estado.espaco === 'juntos' && l.autorNome ? ' · ' + l.autorNome : '') + (l.categoria && L.categoriaDe(l.categoria).id && !estado.agrupar ? ' · ' + L.categoriaDe(l.categoria).nome : '') + (pago ? '' : ' · pendente'))),
       h('span', { class: 'lider', 'aria-hidden': 'true' }),
       h('div', { class: 'val ' + (sinal > 0 ? 'pos' : 'neg') }, (sinal > 0 ? '+' : '') + L.formatBRL(sinal * l.valor)));
   }
@@ -1080,7 +1081,7 @@
 
     fechar = abrirFolha([
       h('h3', {}, existente ? 'Editar lançamento' : 'Novo lançamento'),
-      !existente && h('button', { type: 'button', class: 'link-fatura', onclick: () => { fechar(); abrirImportacao(); } }, '📄 Importar fatura do cartão (PDF)'),
+      !existente && h('button', { type: 'button', class: 'link-fatura', onclick: () => { fechar(); abrirImportacao(); } }, ico('documento'), 'Importar fatura do cartão (PDF)'),
       h('div', { class: 'seg' }, btnRec, btnDes),
       !existente && h('div', { class: 'seg tres' }, btnUnica, btnFixa, btnParc),
       campoValor(inValor),
@@ -1456,7 +1457,7 @@
 
   // ---------- atualizar o app ----------
   // Apaga só os arquivos guardados do app (cache) e o service worker; o banco com os lançamentos não é tocado.
-  const VERSAO_APP = '19';
+  const VERSAO_APP = '20';
   async function atualizarApp(btn) {
     btn.textContent = 'Atualizando…'; btn.disabled = true;
     try {
